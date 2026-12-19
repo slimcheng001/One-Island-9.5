@@ -174,9 +174,11 @@ GitHub Actions 工作流 [`.github/workflows/android-build.yml`](.github/workflo
 - 上传 `One-Island-9.5-debug-apk` 与测试/Lint 报告；
 - push `v*` tag：创建 GitHub Release 并上传 APK；
 - 所有 Actions：<https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml>。
+- **CI 已验证通过**：`9d5f726` 的 [Android Build & Tests run #55](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50457821068) 成功——在 Ubuntu Runner 上安装 Android 36.1 平台、执行 162 个单元测试、Android Lint、assembleDebug，并上传 `One-Island-9.5-debug-apk` 与 `One-Island-9.5-test-and-lint-reports`。
 
 ## 验证等级与证据
 - **本地构建/单元测试/Lint**：通过（162 tests；0 lint errors）。
+- **GitHub Actions CI**：通过（run #55；见上；Artifacts 均已上传）。
 - **Android 15 (API 35) 模拟器**：通过——应用界面、标准系统通知（BigTextStyle）、通知动作、滑动收起、重新显示、事件完成/切换、历史、来源、诊断、真实 MediaSession 的封面/元数据与播放器声明控制均验证；截图见上。该版本不支持 Live Updates，所以通知以普通系统通知展示。
 - **Android 17 (API 37.2) AOSP ATD 模拟器**：验证了真实 `NotificationListenerService` → 事件 → 实时活动通知链路，`dumpsys notification` 显示：
   - `flags=ONGOING_EVENT|ONLY_ALERT_ONCE|PROMOTED_ONGOING`（系统已提升为 Live Update）；
