@@ -27,7 +27,14 @@ class IslandNotificationListener : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val parsed = NotificationTaskParser.parse(title, text, bigText) ?: return
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+        val summaryText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString().orEmpty()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.joinToString("\n") { it.toString() }.orEmpty()
+        // Order codes/status can be in expanded lines or subtext, not only EXTRA_TEXT.
+        val richText = listOf(bigText, subText, summaryText, textLines)
+            .filter { it.isNotBlank() }.distinct().joinToString("\n")
+        val parsed = NotificationTaskParser.parse(title, text, richText) ?: return
 
         val update = TaskUpdate(
             sourcePackage = sbn.packageName,
