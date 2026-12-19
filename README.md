@@ -81,8 +81,9 @@
 ## 安装与权限配置
 
 ### 获取 APK
-- 首选 GitHub Release：[v1.0.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.0.0)（CI 在 tag 上构建并上传 `One-Island-9.5-v1.0.0-debug.apk`）。
-- 或最新成功构建的 Artifacts：[Actions](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml) → `One-Island-9.5-debug-apk`（保留 30 天）。
+- 首选 GitHub Release：[v1.0.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.0.0)（CI 在 tag 上构建并上传 `One-Island-9.5-v1.0.0-debug-apk`）。
+- 或已验证成功的 Artifacts：[Actions run 50448056431](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448056431) → `One-Island-9.5-debug-apk`（保留 30 天；该 run 已通过单元测试、Android Lint、assembleDebug 与 artifact 上传）。
+- 全部工作流记录：[Actions](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml)。
 - 本地构建产物：`One-Island-9.5-v1.0.0-debug.apk`（仓库根目录，未纳入 Git）。本次本地最终产物：
   - 大小：1,081,298 字节
   - SHA-256：`17C32CC50625F4814C506E8C848A95C6A0B055264ECD22D50FBAEF43DF52CECE`
@@ -160,9 +161,11 @@ GitHub Actions 工作流 [`.github/workflows/android-build.yml`](.github/workflo
 - 上传 `One-Island-9.5-debug-apk` 和测试/Lint 报告；
 - push `v*` tag：额外创建/更新 GitHub Release 并上传 APK。
 - 所有 Actions：<https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml>
+- **CI 已验证通过**：`ed539d0` 的 [Android Build & Tests run #51](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448056431) 中，单元测试、Android Lint、assembleDebug、APK/test/lint artifact 上传全部成功；Artifacts 为 `One-Island-9.5-debug-apk` 与 `One-Island-9.5-test-and-lint-reports`。发布步骤在 tag 运行时执行。
 
 ## 验证等级与证据
 - **本地构建/单元测试/Lint**：通过（147 tests；0 lint errors）。
+- **GitHub Actions CI**：通过（run 50448056431，见上）。
 - **模拟器验证**：Android 15 (API 35) `sdk_gphone64_x86_64`，WHPX 加速，Pixel 6 AVD，headless；验证了权限引导、前台服务悬浮窗、真实 Android 通知（adb 注入）、多事件、订单/取餐/配送/导航/普通通知解析、通知更新去重、清除通知生命周期、完成/关闭/历史恢复、诊断、真实 `MediaSession` 元数据/封面/播放控制/会话移除、权限撤销时停止悬浮窗。
 - **Samsung SM-S9480 真机**：**未验证**（本环境无该设备）。One UI 9 的实际后台策略、Now Bar 重叠、三星通知格式与受限设置流程仍需真机确认。
 - **第三方 App 实机数据**：未安装/登录 KFC、麦当劳、美团、高德、百度地图、Spotify 等真实应用，因此这些 App 的**线上推送格式未验证**；解析规则基于公开测试语料与可验证的 Google Maps extras 结构。详见 [验证报告](docs/v1.0.0-verification.md)。
