@@ -2,6 +2,7 @@ package com.oneisland.overlay
 
 import android.app.Service
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -9,55 +10,73 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.TextView
+import com.oneisland.core.tasks.OrderTask
 import com.oneisland.core.tasks.TaskRepository
 
-/**
- * Minimal floating pill preview. This first iteration displays active task count;
- * task cards, gestures, app-brand styling and lifecycle controls are next.
- */
+/** Floating pill with tap-to-expand active task summaries. */
 class IslandOverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var pill: TextView? = null
+    private var expanded = false
+    private var params: WindowManager.LayoutParams? = null
 
     override fun onCreate() {
         super.onCreate()
-        if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return
-        }
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         pill = TextView(this).apply {
-            text = "One Island · 0"
             textSize = 14f
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(36, 20, 36, 20)
-            setBackgroundColor(0xFF202124.toInt())
+            setTextColor(Color.WHITE)
+            setPadding(32, 20, 32, 20)
+            setBackgroundColor(Color.rgb(28, 29, 32))
+            setOnClickListener { expanded = !expanded; refresh() }
         }
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else WindowManager.LayoutParams.TYPE_PHONE
-        val params = WindowManager.LayoutParams(
+        params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 48
-        }
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 48 }
         runCatching { windowManager?.addView(pill, params) }
-        refreshCount()
+        refresh()
     }
 
-    private fun refreshCount() {
-        val count = runCatching { TaskRepository(this).active().size }.getOrDefault(0)
-        pill?.text = "One Island · $count"
+    private fun refresh() {
+        val tasks = runCatching { TaskRepository(this).active().take(5) }.getOrDefault(emptyList())
+        pill?.text = if (!expanded) {
+            "One Island · ${tasks.size}  ▾"
+        } else {
+            buildString {
+                append("One Island · 活跃任务  ▴\n")
+                if (tasks.isEmpty()) append("暂无任务")
+                tasks.forEach { append("\n").append(taskLine(it)) }
+                append("\n\n点击收起")
+            }
+        }
+        params?.let { runCatching { windowManager?.updateViewLayout(pill, it) } }
+    }
+
+    private fun taskLine(task: OrderTask): String {
+        val code = task.pickupCode?.let { " · 码 $it" }.orEmpty()
+        val status = when (task.progress.name) {
+            "READY_FOR_PICKUP" -> "可取餐"
+            "PICKED_UP" -> "已取餐"
+            "PREPARING" -> "制作中"
+            "CONFIRMED" -> "已确认"
+            "PLACED" -> "已下单"
+            "DELIVERED" -> "已送达"
+            "CANCELLED" -> "已取消"
+            else -> "更新中"
+        }
+        return "• ${task.title.take(24)}\n  $status$code"
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        refreshCount()
+        refresh()
         return START_STICKY
     }
 
@@ -66,6 +85,5 @@ class IslandOverlayService : Service() {
         pill = null
         super.onDestroy()
     }
-
     override fun onBind(intent: Intent?): IBinder? = null
 }
