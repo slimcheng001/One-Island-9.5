@@ -6,7 +6,7 @@
     </queries>
     <application
         android:allowBackup="true"
-        android:label="One Island 9.5"
+        android:label="One Island 9.5"\n        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
