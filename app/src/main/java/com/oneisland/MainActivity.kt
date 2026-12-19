@@ -24,7 +24,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         sourceSettings = NotificationSourceSettings(this)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 36, 36, 36) }
-        layout.addView(TextView(this).apply { text = "One Island 9.5\\n版本 0.3.4 · 开发预览"; textSize = 24f })
+        layout.addView(TextView(this).apply { text = "One Island 9.5\n版本 0.3.6 · 开发预览"; textSize = 24f })
         summary = TextView(this).apply { textSize = 16f; setPadding(0, 20, 0, 20) }
         layout.addView(summary)
         layout.addView(Button(this).apply { text = "授权通知访问"; setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } })
@@ -38,7 +38,7 @@ class MainActivity : Activity() {
         })
         layout.addView(Button(this).apply { text = "关闭灵动岛悬浮窗"; setOnClickListener { stopService(Intent(this@MainActivity, IslandOverlayService::class.java)) } })
         layout.addView(TextView(this).apply {
-            text = "\\n通知来源白名单\\n勾选后才会将该应用通知识别为任务。默认关闭。"
+            text = "\n通知来源白名单\n勾选后才会将该应用通知识别为任务。默认关闭。"
             textSize = 18f
         })
         sourceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -65,7 +65,7 @@ class MainActivity : Activity() {
             val packageName = app.packageName
             val label = runCatching { pm.getApplicationLabel(app).toString() }.getOrDefault(packageName)
             sourceList.addView(CheckBox(this).apply {
-                text = "$label\\n$packageName"
+                text = "$label\n$packageName"
                 isChecked = sourceSettings.isEnabled(packageName)
                 setOnCheckedChangeListener { _, checked -> sourceSettings.setEnabled(packageName, checked) }
                 textSize = 14f
@@ -78,6 +78,6 @@ class MainActivity : Activity() {
     private fun refreshSummary() {
         val tasks = runCatching { TaskRepository(this).all() }.getOrDefault(emptyList())
         val active = tasks.count { it.lifecycle.name == "ACTIVE" }
-        summary.text = "当前任务：$active\\n历史任务：${tasks.size - active}\\n已启用通知来源：${sourceSettings.enabledPackages().size}\\n\\n先授权通知访问，再开启悬浮窗。"
+        summary.text = "当前任务：$active\n历史任务：${tasks.size - active}\n已启用通知来源：${sourceSettings.enabledPackages().size}\n\n先授权通知访问，再开启悬浮窗。"
     }
 }
