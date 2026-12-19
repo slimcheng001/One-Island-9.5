@@ -20,6 +20,7 @@ import com.oneisland.overlay.IslandOverlayService
 import com.oneisland.notifications.IslandNotificationListener
 
 class MainActivity : Activity() {
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
     private lateinit var summary: TextView
     private lateinit var sourceList: LinearLayout
     private lateinit var sourceSettings: NotificationSourceSettings
@@ -29,16 +30,16 @@ class MainActivity : Activity() {
         sourceSettings = NotificationSourceSettings(this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 24)
+            setPadding(dp(24), dp(28), dp(24), dp(24))
             setBackgroundColor(android.graphics.Color.rgb(10, 13, 24))
         }
         fun card(content: android.view.View): LinearLayout {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(20, 18, 20, 18)
+                setPadding(dp(20), dp(18), dp(20), dp(18))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(android.graphics.Color.rgb(26, 31, 48))
-                    cornerRadius = 28f
+                    cornerRadius = dp(28).toFloat()
                 }
                 addView(content)
             }
@@ -48,7 +49,7 @@ class MainActivity : Activity() {
                 text = title
                 setTextColor(android.graphics.Color.WHITE)
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(color); cornerRadius = 24f
+                    setColor(color); cornerRadius = dp(24).toFloat()
                 }
                 setOnClickListener { action() }
             }
@@ -60,13 +61,13 @@ class MainActivity : Activity() {
         layout.addView(TextView(this).apply {
             text = "灵动岛控制中心"
             textSize = 28f; setTextColor(android.graphics.Color.WHITE)
-            setPadding(0, 8, 0, 18)
+            setPadding(0, dp(8), 0, dp(18))
         })
         summary = TextView(this).apply {
             textSize = 15f; setTextColor(android.graphics.Color.rgb(222, 229, 246))
-            setPadding(0, 8, 0, 8)
+            setPadding(0, dp(8), 0, dp(8))
         }
-        layout.addView(card(summary), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 16 })
+        layout.addView(card(summary), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
         layout.addView(button("🔔  通知访问设置") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
         layout.addView(button("✨  授权悬浮窗", android.graphics.Color.rgb(95, 67, 190)) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) })
         layout.addView(button("▶  启动灵动岛") {
@@ -82,12 +83,12 @@ class MainActivity : Activity() {
         layout.addView(TextView(this).apply {
             text = "通知来源"
             textSize = 20f; setTextColor(android.graphics.Color.WHITE)
-            setPadding(0, 20, 0, 4)
+            setPadding(0, dp(20), 0, dp(4))
         })
         layout.addView(TextView(this).apply {
             text = "只处理你勾选的应用通知，保护隐私并减少误识别。"
             textSize = 13f; setTextColor(android.graphics.Color.rgb(155, 167, 193))
-            setPadding(0, 0, 0, 12)
+            setPadding(0, 0, 0, dp(12))
         })
         sourceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(sourceList, ViewGroup.LayoutParams(-1, -2)) }
