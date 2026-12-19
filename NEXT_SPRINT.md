@@ -1,5 +1,7 @@
 # One Island 9.5 — Next Implementation Sprint
 
+> **Status update — v1.1.1 (2026-12-19):** User reported “权限已开，但通知栏没有 One Island 通知”. v1.1.1 makes notification-source selection a required step (x/3), adds **ordinary notification mirroring** (default on, never promoted), and adds Live Update failure fallback to a standard ongoing notification. See [v1.1.1 verification](docs/v1.1.1-verification.md) and [release notes](docs/release-notes-v1.1.1.md). The Samsung real-device root cause is still unconfirmed (ADB interface never appeared; phone only visible via MTP).
+>
 > **Status update — v1.1.0 (2026-12-19):** Following user feedback, the app is now **notification-first**: the overlay approach from v1.0.0 has been removed. One Island posts a system live-activity notification and requests Android Live Updates (API 36.1+/37+). See [README](README.md), [the v1.1.0 verification report](docs/v1.1.0-verification.md) and [CHANGELOG](CHANGELOG.md). The v1.0.0 sprint below was completed; overlay-specific items are superseded by the Live Updates direction. Remaining work is Samsung SM-S9480 / One UI 9.5 real-device validation, release signing and real third-party app verification.
 >
 > **Previous status — v1.0.0 (2026-12-19):** All four sprint sections below were implemented and locally tested in v1.0.0. The v1.0.0 overlay verification report is kept at [docs/v1.0.0-verification.md](docs/v1.0.0-verification.md) for history. The original sprint text is kept below for traceability.

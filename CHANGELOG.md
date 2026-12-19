@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.1.1 — 2026-12-19
+
+### Fix for “permissions on but no One Island notification in the shade”
+- **Source selection is now required onboarding step 3/3.** The home badge/source row/notification card show “未选择 / 尚未选择来源 / 去选择” and warn that no notification can arrive until sources are selected. `必选 x / 3`. Clicking “去选择” reaches the Sources page.
+- **Ordinary notification mirroring.** Active `GENERAL` events are now posted as regular, non-ongoing, dismissible One Island system notifications on a separate “普通通知” channel (`id=4102`, per-event tag `one_island_general:<eventId>`), with real title/body, source subtext, “关闭”/“打开” actions, and a deleteIntent that dismisses the event. Never promoted as Live Updates; default on; can be turned off under 显示偏好 → 普通通知系统镜像. The source app notification is not cancelled, so duplicates remain visible.
+- **Live Update fallback.** If building or posting the promoted ongoing notification throws/rejects on an OEM build, retry as a standard ongoing notification without API 36.1+ builder calls and record diagnostics. Standard path no longer calls `setShortCriticalText` when promotion is not requested.
+- **UI clarity.** Notification card states added for “需要通知访问 / 尚未选择来源 / 等待实时活动”; empty-live state explains that only ongoing order/delivery/pickup/navigation enter the live notification and ordinary chats use the mirror; diagnostics and copied diagnostics show general-mirror on/off.
+- Version 1.1.1 / versionCode 111. Workflow artifact/release names updated.
+
+### Verification (v1.1.1)
+- 162 JVM tests pass; Lint 0 errors / 26 warnings; local APK 1,124,227 bytes, SHA-256 `1B6EC76FD907D7BB8578E4AC381399F762EEC24F0BAF795EDD4843BF50E804F3`.
+- API 35 emulator: fresh install shows 2/3 and “尚未选择通知来源”; “去选择” → allow all → adb general notification produces One Island general notification; in the earlier upgrade path the One Island group showed the general mirror Alice + live activity F901 concurrently. General mirror evidence: tag `one_island_general:notif:com.android.shell:0|com.android.shell|2020|bob-v111|2000`, id 4102, channel `one_island_general_notifications`.
+- API 37.2 ATD: v1.1.1 still obtains `PROMOTED_ONGOING` for KFC pickup V111, `shortCriticalText=V111`; general mirror Bob also posted.
+- Not verified on Samsung SM-S9480 / One UI 9.5; user's v1.1.0 hardware report not yet reproduced via ADB (phone enumerated only as MTP/Modem; no ADB interface).
+- See `docs/v1.1.1-verification.md` and `docs/release-notes-v1.1.1.md`.
+
 ## v1.1.0 — 2026-12-19
 
 ### Presentation pivot: system notifications / Live Updates instead of a persistent overlay
