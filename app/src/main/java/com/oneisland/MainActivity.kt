@@ -136,7 +136,7 @@ class MainActivity : Activity() {
                 val task = history[index]
                 AlertDialog.Builder(this)
                     .setTitle(task.title)
-                    .setMessage("状态：${task.progress.name}\\n详情：${task.details}\\n取餐码：${task.pickupCode ?: "暂无"}")
+                    .setMessage("状态：${task.progress.name}\n详情：${task.details}\n取餐码：${task.pickupCode ?: "暂无"}")
                     .setPositiveButton("恢复到灵动岛") { _, _ ->
                         repository.updateLifecycle(task.id, UserLifecycle.ACTIVE, System.currentTimeMillis())
                         refreshSummary()
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
             val sourcePackage = app.packageName
             val label = runCatching { pm.getApplicationLabel(app).toString() }.getOrDefault(sourcePackage)
             sourceList.addView(CheckBox(this).apply {
-                text = "$label\\n$sourcePackage"
+                text = "$label\n$sourcePackage"
                 isChecked = sourceSettings.isEnabled(sourcePackage)
                 setOnCheckedChangeListener { _, checked -> sourceSettings.setEnabled(sourcePackage, checked); refreshSummary() }
                 textSize = 14f
@@ -183,6 +183,6 @@ class MainActivity : Activity() {
         val active = tasks.count { it.lifecycle.name == "ACTIVE" }
         val listenerStatus = if (notificationAccessEnabled()) "已授权" else "未授权"
         val overlayStatus = if (Settings.canDrawOverlays(this)) "已授权" else "未授权"
-        summary.text = "通知访问：$listenerStatus\\n悬浮窗权限：$overlayStatus\\n当前任务：$active\\n历史任务：${tasks.size - active}\\n已启用通知来源：${sourceSettings.enabledPackages().size}\\n\\n建议：先开启通知访问和悬浮窗权限，再选择要读取的应用。"
+        summary.text = "通知访问：$listenerStatus\n悬浮窗权限：$overlayStatus\n当前任务：$active\n历史任务：${tasks.size - active}\n已启用通知来源：${sourceSettings.enabledPackages().size}\n\n建议：先开启通知访问和悬浮窗权限，再选择要读取的应用。"
     }
 }
