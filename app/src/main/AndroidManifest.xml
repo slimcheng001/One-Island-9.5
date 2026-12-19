@@ -22,5 +22,8 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".overlay.IslandOverlayService"
+            android:exported="false" />
     </application>
 </manifest>
