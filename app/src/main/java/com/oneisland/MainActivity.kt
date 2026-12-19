@@ -29,61 +29,70 @@ class MainActivity : Activity() {
         sourceSettings = NotificationSourceSettings(this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 36, 36, 36)
+            setPadding(24, 28, 24, 24)
+            setBackgroundColor(android.graphics.Color.rgb(10, 13, 24))
         }
+        fun card(content: android.view.View): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(20, 18, 20, 18)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(android.graphics.Color.rgb(26, 31, 48))
+                    cornerRadius = 28f
+                }
+                addView(content)
+            }
+        }
+        fun button(title: String, color: Int = android.graphics.Color.rgb(65, 100, 245), action: () -> Unit) =
+            Button(this).apply {
+                text = title
+                setTextColor(android.graphics.Color.WHITE)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(color); cornerRadius = 24f
+                }
+                setOnClickListener { action() }
+            }
         layout.addView(TextView(this).apply {
-            text = "One Island 9.5\\n版本 ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "开发版"} · 开发预览"
-            textSize = 24f
-        })
-        summary = TextView(this).apply { textSize = 16f; setPadding(0, 20, 0, 20) }
-        layout.addView(summary)
-
-        layout.addView(Button(this).apply {
-            text = "检查通知访问权限"
-            setOnClickListener {
-                if (notificationAccessEnabled()) {
-                    refreshSummary()
-                    android.widget.Toast.makeText(this@MainActivity, "通知访问已授权", android.widget.Toast.LENGTH_SHORT).show()
-                } else {
-                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                }
-            }
-        })
-        layout.addView(Button(this).apply {
-            text = "授权通知访问设置"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        })
-        layout.addView(Button(this).apply {
-            text = "授权悬浮窗"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
-        })
-        layout.addView(Button(this).apply {
-            text = "启动灵动岛悬浮窗"
-            setOnClickListener {
-                if (Settings.canDrawOverlays(this@MainActivity)) {
-                    runCatching { startService(Intent(this@MainActivity, IslandOverlayService::class.java)) }
-                        .onFailure { android.widget.Toast.makeText(this@MainActivity, "启动失败：${it.message}", android.widget.Toast.LENGTH_LONG).show() }
-                } else {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-                }
-            }
-        })
-        layout.addView(Button(this).apply {
-            text = "关闭灵动岛悬浮窗"
-            setOnClickListener { stopService(Intent(this@MainActivity, IslandOverlayService::class.java)) }
-        })
-        layout.addView(Button(this).apply {
-            text = "查看历史任务 / 恢复已关闭任务"
-            setOnClickListener { showTaskHistory() }
+            text = "ONE ISLAND 9.5"
+            textSize = 12f; letterSpacing = 0.18f
+            setTextColor(android.graphics.Color.rgb(135, 159, 255))
         })
         layout.addView(TextView(this).apply {
-            text = "\\n通知来源白名单\\n勾选后才会将该应用通知识别为任务。默认关闭。"
-            textSize = 18f
+            text = "灵动岛控制中心"
+            textSize = 28f; setTextColor(android.graphics.Color.WHITE)
+            setPadding(0, 8, 0, 18)
+        })
+        summary = TextView(this).apply {
+            textSize = 15f; setTextColor(android.graphics.Color.rgb(222, 229, 246))
+            setPadding(0, 8, 0, 8)
+        }
+        layout.addView(card(summary), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 16 })
+        layout.addView(button("🔔  通知访问设置") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+        layout.addView(button("✨  授权悬浮窗", android.graphics.Color.rgb(95, 67, 190)) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) })
+        layout.addView(button("▶  启动灵动岛") {
+            if (Settings.canDrawOverlays(this@MainActivity)) {
+                runCatching { startService(Intent(this@MainActivity, IslandOverlayService::class.java)) }
+                    .onFailure { android.widget.Toast.makeText(this@MainActivity, "启动失败：${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+            } else startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+        })
+        layout.addView(button("■  关闭灵动岛", android.graphics.Color.rgb(55, 63, 83)) {
+            stopService(Intent(this@MainActivity, IslandOverlayService::class.java))
+        })
+        layout.addView(button("🗂  历史任务 / 恢复订单", android.graphics.Color.rgb(45, 80, 115)) { showTaskHistory() })
+        layout.addView(TextView(this).apply {
+            text = "通知来源"
+            textSize = 20f; setTextColor(android.graphics.Color.WHITE)
+            setPadding(0, 20, 0, 4)
+        })
+        layout.addView(TextView(this).apply {
+            text = "只处理你勾选的应用通知，保护隐私并减少误识别。"
+            textSize = 13f; setTextColor(android.graphics.Color.rgb(155, 167, 193))
+            setPadding(0, 0, 0, 12)
         })
         sourceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(sourceList, ViewGroup.LayoutParams(-1, -2)) }
         layout.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        layout.addView(Button(this).apply { text = "刷新应用列表"; setOnClickListener { populateSources() } })
+        layout.addView(button("↻  刷新应用列表", android.graphics.Color.rgb(55, 63, 83)) { populateSources() })
         setContentView(layout)
         refreshSummary()
         populateSources()
