@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.2.0 — 2026-12-19
+
+### User-chosen direction C: self-drawn transient One UI 9.5-style island
+- Restored/rebuilt a **temporary overlay dynamic island** (`overlay/IslandOverlayService`, `IslandPresentation`, `IslandMotion`, `IslandPillGesture`, `IslandEligibility`, `OverlayRuntime`). It requires `SYSTEM_ALERT_WINDOW`; a foreground service with a low-importance `one_island_overlay_runtime` notification exists only while the island is shown. When there is no eligible live activity, the window, service, and runtime notification are all removed — no idle pill.
+- Only `ORDER / DELIVERY / PICKUP / NAVIGATION / MUSIC` can enter. GENERAL chats never enter and are never copied. Terminal orders/deliveries/pickups leave; a courier-picked-up delivery stays. Music uses real MediaSession metadata/actions and can be paused from the island (verified to reach the fixture player).
+- Motion and gesture logic adapted from **Mohnish Island** (MIT, commit c5251b7): 28dp-dot reveal, spring expand (0.88/300), spring collapse (0.92/420), 18dp rubber-band drag, 22% swipe threshold swapping next/previous activity, shrink→grow swap (170/300 ms), ~6s auto-collapse. See `THIRD_PARTY_NOTICES.md`.
+- **Removed the entire v1.1.x system-notification presentation**: EventNotificationPublisher, LiveUpdatesSupport, LiveNotificationRuntime, EventNotificationActionReceiver, LiveActivityNotificationComposer, `POST_PROMOTED_NOTIFICATIONS`, ordinary mirroring and live notification settings. Upgrade cleanup cancels old One Island 4101/4102 notifications and deletes old channels.
+- Onboarding now requires 3/3: notification access + overlay permission + notification source. System notification permission is optional (runtime FGS notification only). The Home island card shows auto standby/displaying/error, clears up when the source/overlay permission is missing, and refuses to show when islandEnabled is off. Diagnostic rows/copy include overlay permission, island state, eligible live activities and optional run-notification permission.
+- Fixed a mid-reveal bug found in testing: a second event arriving during the entrance animation cancelled it and froze a semi-transparent pill; pulse now snaps alpha=1 first.
+- Added navigation “结束” action to the expanded overlay card.
+- versionCode 120 / versionName 1.2.0; workflow asset/release path v1.2.0.
+
+### Verification (v1.2.0)
+- 165/165 JVM tests pass (new IslandEligibilityTest 6 + IslandPillGestureTest 7; retired composer tests 10 removed; 162+13−10). Android Lint 0 errors / 29 warnings. assembleDebug success; local APK 1,146,516 bytes; SHA-256 `9B85E3D68C4FBAEE8B5B64F20113E49B0D484FC1B076590A824CAF08947CAFE2`; v2 Android Debug; versionCode 120.
+- API 35 emulator: no island while only GENERAL/hidden; background KFC pickup injection → black island with pickup code; tap expands; auto-collapse after ~6s; completion → service stop and island gone; multiple events show count and horizontal swipe switches top activity; MediaSession fixture music appears with artwork and controls; pause callback reached player; old notification channels deleted. Logs and screenshots in `docs/v1.2.0-verification.md`.
+- Unverified: Samsung SM-S9480 / One UI 9.5 real device; real third-party app data; frame-by-frame animation comparison. Self-drawn overlay cannot cover status bar/camera cutout and is not the system-native island.
+
 ## v1.1.1 — 2026-12-19
 
 ### Fix for “permissions on but no One Island notification in the shade”
