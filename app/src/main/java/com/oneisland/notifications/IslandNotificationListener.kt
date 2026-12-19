@@ -20,14 +20,15 @@ import com.oneisland.core.settings.AppSettings
 import com.oneisland.core.tasks.BrandResolver
 import com.oneisland.core.tasks.NotificationSourceSettings
 import com.oneisland.media.MediaSessionMonitor
+import com.oneisland.overlay.IslandPresentation
 
 /**
  * NotificationListenerService for all enabled sources. Orders, navigation and
  * general notifications become unified events; live media sessions are tracked
  * separately through MediaSessionManager so real track metadata and controls
- * are available without privileged permissions. Presentation is notification-first:
- * eligible live activities are published as a system notification (Live Update on
- * Android 16 QPR2+/17+); no overlay window or foreground service is used.
+ * are available without privileged permissions. Presentation is a transient, self-drawn
+ * One UI 9.5-style island: only live activities appear, and it exists only while at least
+ * one of them is active. Ordinary chats remain source-app notifications.
  */
 class IslandNotificationListener : NotificationListenerService() {
     private lateinit var repository: EventRepository
@@ -71,6 +72,7 @@ class IslandNotificationListener : NotificationListenerService() {
         ListenerRuntime.connected = true
         diagnostics.recordListenerConnected()
         diagnostics.log("通知访问已连接，开始同步")
+        IslandPresentation.cleanupLegacySystemNotifications(applicationContext)
         notifyListenerState()
         ensureMediaMonitor()
         syncActiveNotifications()
@@ -82,6 +84,7 @@ class IslandNotificationListener : NotificationListenerService() {
         diagnostics.recordListenerDisconnected("系统解除绑定")
         notifyListenerState()
         mediaMonitor?.stop()
+        IslandPresentation.stop(applicationContext)
         // Safe only after onListenerDisconnected; asks the system to rebind after an
         // update or transient disconnect. A revoked grant simply will not rebind.
         runCatching {
@@ -123,6 +126,7 @@ class IslandNotificationListener : NotificationListenerService() {
         runCatching { mediaMonitor?.stop() }
         runCatching { unregisterReceiver(settingsChanged) }
         ListenerRuntime.connected = false
+        IslandPresentation.stop(applicationContext)
         diagnostics.log("通知监听服务已销毁")
         super.onDestroy()
     }
@@ -139,10 +143,10 @@ class IslandNotificationListener : NotificationListenerService() {
                     if (repository.removeMusicEvents() > 0) notifyEventsChanged()
                 }.onFailure { diagnostics.recordError("清理音乐事件失败：${it.javaClass.simpleName}") }
             }
-            // Settings can enable/disable live notifications or change media controls;
-            // reconcile the system notification with the persisted events immediately.
-            runCatching { EventNotificationPublisher.sync(applicationContext) }
-                .onFailure { diagnostics.recordError("同步系统通知失败：${it.javaClass.simpleName}") }
+            // Settings can enable/disable the island or change media/navigation intake;
+            // reconcile the transient island with the persisted events immediately.
+            runCatching { IslandPresentation.sync(applicationContext) }
+                .onFailure { diagnostics.recordError("同步灵动岛失败：${it.javaClass.simpleName}") }
         }
     }
 
@@ -252,8 +256,8 @@ class IslandNotificationListener : NotificationListenerService() {
     }.getOrElse { BrandResolver.resolve(packageName).label }
 
     private fun notifyEventsChanged() {
-        runCatching { EventNotificationPublisher.sync(applicationContext) }
-            .onFailure { diagnostics.recordError("同步系统通知失败：${it.javaClass.simpleName}") }
+        runCatching { IslandPresentation.sync(applicationContext) }
+            .onFailure { diagnostics.recordError("同步灵动岛失败：${it.javaClass.simpleName}") }
         scheduleExpiryRefresh()
         sendBroadcast(Intent(AppActions.EVENTS_CHANGED).setPackage(packageName))
     }

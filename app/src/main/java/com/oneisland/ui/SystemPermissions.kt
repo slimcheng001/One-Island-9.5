@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import com.oneisland.notifications.IslandNotificationListener
-import com.oneisland.notifications.LiveUpdatesSupport
 
 /** Central helpers for reading and opening Android permission screens. */
 object SystemPermissions {
@@ -31,6 +30,19 @@ object SystemPermissions {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** Required to draw the self-made One UI 9.5-style island above other apps. */
+    fun hasOverlayAccess(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    fun openOverlaySettings(activity: Activity) {
+        val packageUri = Uri.parse("package:${activity.packageName}")
+        runCatching {
+            activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri))
+        }.onFailure {
+            runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
+                .onFailure { openAppDetails(activity) }
+        }
+    }
+
     fun areNotificationsEnabled(context: Context): Boolean = runCatching {
         context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
     }.getOrDefault(false)
@@ -38,11 +50,6 @@ object SystemPermissions {
     /** True only when One Island can actually post a visible notification. */
     fun canPostSystemNotifications(context: Context): Boolean =
         hasPostNotifications(context) && areNotificationsEnabled(context)
-
-    fun supportsLiveUpdates(): Boolean = LiveUpdatesSupport.isPlatformSupported()
-
-    fun canPostPromotedNotifications(context: Context): Boolean =
-        LiveUpdatesSupport.canPostPromotedNotifications(context)
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean = runCatching {
         val power = context.getSystemService(PowerManager::class.java)
@@ -61,20 +68,6 @@ object SystemPermissions {
                     .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
             )
         }.onFailure { openAppDetails(activity) }
-    }
-
-    /**
-     * Opens the per-app Live Updates setting (Android 16 QPR2+/17+). Falls back to the
-     * normal app notification settings when the OEM screen is unavailable.
-     */
-    fun openNotificationPromotionSettings(activity: Activity) {
-        if (supportsLiveUpdates()) {
-            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
-            runCatching { activity.startActivity(intent) }
-                .onSuccess { return }
-        }
-        openAppNotificationSettings(activity)
     }
 
     fun openAppDetails(activity: Activity) {

@@ -2,7 +2,7 @@ package com.oneisland.core.settings
 
 import android.content.Context
 
-/** User preferences that affect event intake and system-notification presentation. */
+/** User preferences that affect event intake and the self-drawn dynamic island. */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("one_island_settings_v1", Context.MODE_PRIVATE)
 
@@ -19,29 +19,18 @@ class AppSettings(context: Context) {
     fun setMusicControlsEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_MUSIC_CONTROLS, value).apply()
 
     /**
-     * Mirror ordinary chat/alert notifications as regular One Island system notifications.
-     * These are never promoted as Live Updates; the source app's own notification is not
-     * cancelled. Default is on so a fresh install visibly works for ordinary notifications.
+     * Master switch for the transient self-drawn One UI 9.5-style island. When true it
+     * appears automatically only while there is at least one active island-worthy event
+     * (order/delivery/pickup/navigation/music), and disappears completely when idle.
      */
-    val generalSystemNotificationsEnabled: Boolean
-        get() = prefs.getBoolean(KEY_GENERAL_SYSTEM_NOTIFICATIONS, true)
-
-    fun setGeneralSystemNotificationsEnabled(value: Boolean) =
-        prefs.edit().putBoolean(KEY_GENERAL_SYSTEM_NOTIFICATIONS, value).apply()
-
-    /**
-     * Whether One Island posts its ongoing system notification for active order,
-     * pickup, delivery and navigation activities. Does not affect source tracking.
-     */
-    val liveNotificationsEnabled: Boolean get() = prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
-    fun setLiveNotificationsEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_LIVE_NOTIFICATIONS, value).apply()
+    val islandEnabled: Boolean get() = prefs.getBoolean(KEY_ISLAND_ENABLED, true)
+    fun setIslandEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_ISLAND_ENABLED, value).apply()
 
     companion object {
         private const val KEY_MEDIA = "media_enabled"
         private const val KEY_GENERAL = "general_enabled"
         private const val KEY_NAVIGATION = "navigation_enabled"
         private const val KEY_MUSIC_CONTROLS = "music_controls_enabled"
-        private const val KEY_LIVE_NOTIFICATIONS = "live_notifications_enabled"
-        private const val KEY_GENERAL_SYSTEM_NOTIFICATIONS = "general_system_notifications_enabled"
+        private const val KEY_ISLAND_ENABLED = "island_enabled"
     }
 }

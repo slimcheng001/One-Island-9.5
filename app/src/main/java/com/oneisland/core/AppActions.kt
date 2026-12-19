@@ -5,6 +5,7 @@ object AppActions {
     const val SETTINGS_CHANGED = "com.oneisland.action.SETTINGS_CHANGED"
     const val EVENTS_CHANGED = "com.oneisland.action.EVENTS_CHANGED"
     const val LISTENER_STATE_CHANGED = "com.oneisland.action.LISTENER_STATE_CHANGED"
+    const val ISLAND_SYNC = "com.oneisland.action.ISLAND_SYNC"
 
     const val ACTION_EVENT_COMPLETE = "com.oneisland.action.EVENT_COMPLETE"
     const val ACTION_EVENT_DISMISS = "com.oneisland.action.EVENT_DISMISS"
