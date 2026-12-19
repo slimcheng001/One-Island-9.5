@@ -12,7 +12,7 @@ object NotificationTaskParser {
     )
 
     private val pickupCodePattern = Regex(
-        "(?:取餐码|pickup\\s*(?:code|number)|code)\\s*[:：#]?\\s*([A-Za-z0-9-]{3,12})",
+        "(?:取餐码|pickup\\s*(?:code|number)|order\\s*code)\\s*[:：#]?\\s*([A-Za-z0-9-]{3,12})",
         RegexOption.IGNORE_CASE
     )
 
@@ -21,17 +21,18 @@ object NotificationTaskParser {
             .filter { it.isNotBlank() }.distinct().joinToString("\n")
         if (details.isBlank()) return null
         val normalized = details.lowercase()
+        // Terminal states must win over intermediate phrases in the same notification.
         val progress = when {
+            listOf("已取消", "取消订单", "cancelled", "canceled", "订单取消").any(normalized::contains) -> OrderProgress.CANCELLED
             listOf("已取餐", "已领取", "picked up", "collected").any(normalized::contains) -> OrderProgress.PICKED_UP
-            listOf("可取餐", "取餐", "ready for pickup", "ready to collect").any(normalized::contains) -> OrderProgress.READY_FOR_PICKUP
-            listOf("制作中", "正在准备", "preparing", "in progress").any(normalized::contains) -> OrderProgress.PREPARING
-            listOf("已确认", "confirmed", "accepted").any(normalized::contains) -> OrderProgress.CONFIRMED
+            listOf("已送达", "配送完成", "delivered").any(normalized::contains) -> OrderProgress.DELIVERED
+            listOf("可取餐", "请取餐", "取餐准备好了", "ready for pickup", "ready to collect").any(normalized::contains) -> OrderProgress.READY_FOR_PICKUP
+            listOf("制作中", "正在准备", "正在制作", "preparing", "in progress").any(normalized::contains) -> OrderProgress.PREPARING
+            listOf("已确认", "订单已接受", "confirmed", "accepted").any(normalized::contains) -> OrderProgress.CONFIRMED
             listOf("已下单", "下单成功", "order placed").any(normalized::contains) -> OrderProgress.PLACED
-            listOf("已送达", "delivered").any(normalized::contains) -> OrderProgress.DELIVERED
-            listOf("已取消", "cancelled", "canceled").any(normalized::contains) -> OrderProgress.CANCELLED
             else -> OrderProgress.UNKNOWN
         }
-        return Parsed(title.ifBlank { "Order" }, details, progress,
-            pickupCodePattern.find(details)?.groupValues?.getOrNull(1))
+        return Parsed(title.ifBlank { "Order" }, details,
+            progress, pickupCodePattern.find(details)?.groupValues?.getOrNull(1))
     }
 }
