@@ -1,0 +1,50 @@
+# One Island 9.5 — Next Implementation Sprint
+
+Use this as the immediate execution plan after reading `/AGENTS.md`. Work directly in the repository, not merely by producing a plan. Inspect current code first and adapt file names to the existing architecture.
+
+## Sprint 1 — Make the existing core reliable (highest priority)
+
+### A. Permission and startup flow
+- On the home screen, show separate live states for notification access and overlay permission, with buttons opening the correct Android settings screens.
+- When returning from settings, refresh permission state and guide the user to the next required step. Do not silently assume permission was granted.
+- Make overlay start/stop actions idempotent; prevent duplicate windows or service instances.
+- Handle permission revocation and `WindowManager.addView` / update / remove failures with visible diagnostics and safe cleanup.
+- Explain that notification access is user-granted and that selected source apps must be enabled in app settings.
+
+### B. Notification intake
+- Audit `IslandNotificationListener` and its manifest declaration against Android's `NotificationListenerService` requirements.
+- Do not drop every non-order notification. Create a safe general notification event path, while preserving order-specific parsing.
+- Use notification key/package/time to deduplicate updates and removals; avoid showing old or repeated cards.
+- Filter only when the user explicitly disabled a source, or when a documented rule rejects an event. Add tests for each filter.
+
+### C. Event architecture and UI
+- Introduce or extend a sealed/event model with `ORDER`, `DELIVERY`, `PICKUP`, `MUSIC`, `NAVIGATION`, `GENERAL`.
+- Ensure event title, body, source app, timestamp, status, optional code, and stable identity are represented without fake defaults.
+- Display several active events in a well-designed compact island and expanded card list. Add expiry, dismissal, and history behavior.
+- Improve visual hierarchy, spacing, typography, app branding and launcher icon; test both compact and expanded states.
+
+## Sprint 2 — Real media information
+- From the enabled notification listener, use `MediaSessionManager.getActiveSessions(ComponentName)` to access active media controllers; do not request privileged `MEDIA_CONTENT_CONTROL` unnecessarily.
+- Read real `MediaMetadata` and `PlaybackState`; handle missing artwork/title/artist and stopped sessions.
+- Observe session changes and update the UI/repository without polling aggressively.
+- Add play/pause/next/previous only when the controller advertises the action and safely supports it.
+- Add parser/model tests and document which media apps were actually verified.
+
+## Sprint 3 — Navigation and delivery signals
+- Identify notification patterns from popular navigation and delivery apps without hardcoding fabricated examples as live events.
+- Parse only text actually present in notification fields; keep source-specific parsers separate and tolerant of localization/format changes.
+- For navigation, show destination/next instruction/distance only when the source provides them. If the app only emits a generic ongoing notification, show that honestly.
+- Keep pickup code parsing conservative; test false positives and ensure no unrelated numeric string is presented as a pickup code.
+
+## Sprint 4 — Quality gate and APK
+- Add tests for parser classification, empty/hidden notification fields, dedupe, event ordering, expiry, persistence, and permission-state UI.
+- Run the repository's actual Gradle test and assemble tasks; fix failures rather than bypassing them.
+- Verify GitHub Actions and add/update a workflow that builds a debug APK and uploads `app/build/outputs/apk/debug/app-debug.apk` as an artifact.
+- Provide installation instructions and a concise changelog. Report CI/build verification separately from physical Samsung testing.
+
+## Required completion report
+For each sprint, include changed files, commit SHA, tests/build command and result, CI link, APK artifact link if available, and remaining limitations. Never claim Samsung SM-S9480 testing unless it was actually performed on that device.
+
+## Official Android references
+- Notification listener service: https://developer.android.com/reference/android/service/notification/NotificationListenerService
+- Media session manager: https://developer.android.com/reference/android/media/session/MediaSessionManager
