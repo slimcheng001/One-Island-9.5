@@ -1,5 +1,7 @@
 # One Island 9.5 — Next Implementation Sprint
 
+> **Status update — v1.0.0 (2026-12-19):** All four sprint sections below have been implemented and locally tested in the v1.0.0 development build. Remaining work is primarily real-device validation on Samsung SM-S9480 (Android 17 / One UI 9) and release hardening (targetSdk 36+, release signing). See [README](README.md), [CHANGELOG](CHANGELOG.md) and [the v1.0.0 verification report](docs/v1.0.0-verification.md) for the completed scope, test results and remaining gaps. The original sprint text is kept below for traceability.
+
 Use this as the immediate execution plan after reading `/AGENTS.md`. Work directly in the repository, not merely by producing a plan. Inspect current code first and adapt file names to the existing architecture.
 
 ## Sprint 1 — Make the existing core reliable (highest priority)

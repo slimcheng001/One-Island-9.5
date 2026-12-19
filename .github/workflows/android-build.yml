@@ -3,11 +3,16 @@ name: Android Build & Tests
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -16,45 +21,84 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Configure preinstalled Android SDK
+
+      - name: Configure Android SDK
         run: |
           echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
           echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+
       - name: Install Android platform and build tools
         run: |
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses
-          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Set up Gradle 8.9
+          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+
+      - name: Make wrapper executable
+        run: chmod +x ./gradlew
+
       - name: Validate project structure
         run: |
+          test -f gradlew
+          test -f gradle/wrapper/gradle-wrapper.properties
           test -f settings.gradle.kts
           test -f build.gradle.kts
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
-      - name: Run unit tests and build debug APK
-        run: gradle --no-daemon clean testDebugUnitTest assembleDebug --stacktrace
+          test -f app/src/main/java/com/oneisland/MainActivity.kt
+
+      - name: Unit tests, Android Lint and debug APK
+        run: ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug --stacktrace
+
+      - name: Collect debug APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/One-Island-9.5-v1.0.0-debug.apk
+          ls -lh dist/
+          sha256sum dist/One-Island-9.5-v1.0.0-debug.apk
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         if: success()
         with:
           name: One-Island-9.5-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            dist/One-Island-9.5-v1.0.0-debug.apk
           if-no-files-found: error
-          retention-days: 14
-      - name: Upload test reports
+          retention-days: 30
+
+      - name: Upload test and lint reports
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: One-Island-9.5-test-reports
-          path: app/build/reports/tests/testDebugUnitTest/
+          name: One-Island-9.5-test-and-lint-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+            app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 30
+
+      - name: Publish GitHub Release for version tags
+        if: startsWith(github.ref, 'refs/tags/v') && success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "One Island 9.5 $TAG" \
+              --notes-file docs/release-notes-v1.0.0.md \
+              --prerelease
+          fi
+          gh release upload "$TAG" dist/One-Island-9.5-v1.0.0-debug.apk --clobber

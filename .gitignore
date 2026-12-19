@@ -1,0 +1,24 @@
+# Build output
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Local configuration and tooling
+local.properties
+.tooling/
+.idea/
+*.iml
+
+# Verification artifacts and local builds
+artifacts/
+dist/
+*.apk
+
+# Signing material must never be committed
+*.jks
+*.keystore
+
+# OS files
+.DS_Store
+Thumbs.db
