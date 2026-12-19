@@ -1,6 +1,7 @@
 package com.oneisland
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.oneisland.core.tasks.NotificationSourceSettings
 import com.oneisland.core.tasks.TaskRepository
+import com.oneisland.core.tasks.UserLifecycle
 import com.oneisland.overlay.IslandOverlayService
 import com.oneisland.notifications.IslandNotificationListener
 
@@ -70,6 +72,10 @@ class MainActivity : Activity() {
             text = "关闭灵动岛悬浮窗"
             setOnClickListener { stopService(Intent(this@MainActivity, IslandOverlayService::class.java)) }
         })
+        layout.addView(Button(this).apply {
+            text = "查看历史任务 / 恢复已关闭任务"
+            setOnClickListener { showTaskHistory() }
+        })
         layout.addView(TextView(this).apply {
             text = "\\n通知来源白名单\\n勾选后才会将该应用通知识别为任务。默认关闭。"
             textSize = 18f
@@ -92,6 +98,49 @@ class MainActivity : Activity() {
         val expected = ComponentName(this, IslandNotificationListener::class.java)
         val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
         return enabled.split(':').any { ComponentName.unflattenFromString(it) == expected }
+    }
+
+    private fun showTaskHistory() {
+        val repository = TaskRepository(this)
+        val history = repository.history()
+        if (history.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("历史任务")
+                .setMessage("目前没有已完成或已关闭的任务。收到通知后，完成或关闭任务就会出现在这里。")
+                .setPositiveButton("知道了", null)
+                .show()
+            return
+        }
+        val labels = history.map { task ->
+            val status = when (task.lifecycle) {
+                UserLifecycle.COMPLETED -> "已完成"
+                UserLifecycle.DISMISSED -> "已关闭"
+                UserLifecycle.ACTIVE -> "进行中"
+            }
+            "$status · ${task.title} · ${task.progress.name}" +
+                (task.pickupCode?.let { " · 取餐码：$it" } ?: "")
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("历史任务（点击管理）")
+            .setItems(labels) { _, index ->
+                val task = history[index]
+                AlertDialog.Builder(this)
+                    .setTitle(task.title)
+                    .setMessage("状态：${task.progress.name}\\n详情：${task.details}\\n取餐码：${task.pickupCode ?: "暂无"}")
+                    .setPositiveButton("恢复到灵动岛") { _, _ ->
+                        repository.updateLifecycle(task.id, UserLifecycle.ACTIVE, System.currentTimeMillis())
+                        refreshSummary()
+                        android.widget.Toast.makeText(this, "任务已恢复，请确认悬浮窗已启动", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("永久删除") { _, _ ->
+                        repository.delete(task.id)
+                        refreshSummary()
+                    }
+                    .setNeutralButton("返回", null)
+                    .show()
+            }
+            .setPositiveButton("关闭", null)
+            .show()
     }
 
     private fun populateSources() {
