@@ -18,13 +18,28 @@ class NotificationTaskParserTest {
         assertEquals("7124", parsed?.pickupCode)
     }
 
+    @Test fun terminalCancellationWinsOverReadyPhrase() {
+        val parsed = NotificationTaskParser.parse("Order", "Ready for pickup, but order cancelled", "")
+        assertEquals(OrderProgress.CANCELLED, parsed?.progress)
+    }
+
+    @Test fun genericPickupMentionDoesNotImplyReady() {
+        val parsed = NotificationTaskParser.parse("Order", "Your order includes pickup instructions", "")
+        assertEquals(OrderProgress.UNKNOWN, parsed?.progress)
+    }
+
+    @Test fun deliveredIsRecognized() {
+        val parsed = NotificationTaskParser.parse("Order", "Order delivered", "")
+        assertEquals(OrderProgress.DELIVERED, parsed?.progress)
+    }
+
     @Test fun emptyNotificationIsIgnored() {
         assertNull(NotificationTaskParser.parse("", "", ""))
     }
 
     @Test fun duplicateTextIsCollapsed() {
         val parsed = NotificationTaskParser.parse("Order", "Preparing", "Preparing")
-        assertEquals("Order\\nPreparing", parsed?.details)
+        assertEquals("Order\nPreparing", parsed?.details)
         assertEquals(OrderProgress.PREPARING, parsed?.progress)
     }
 }
