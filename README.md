@@ -1,30 +1,54 @@
 # One Island 9.5
 
-Samsung Android dynamic-island notification assistant.
+Samsung Android notification-driven dynamic island assistant.
 
 ## Target device
 - Samsung SM-S9480
-- Android 17 / One UI 9
+- Target platform: Android 17 / One UI 9
 
 ## Core goal
-Show real third-party notifications and ongoing task information in a compact floating island UI. Examples include food-order status updates and pickup codes received through app notifications. This is not intended to be a purely visual mockup.
+Display real third-party notification and order/task information in a compact floating island UI, including pickup codes and status updates where the source app publishes them in notifications. This is not a visual-only mockup.
 
-## Current baseline
-The initial source baseline is **v0.3.1**. It includes notification listener parsing, order/pickup-code extraction, task merging and persistence, brand/source recognition, floating overlay controls, filtering, and notification tap-through behavior.
+## Implemented in the current development preview
+- Notification listener with app-source opt-in whitelist
+- Extract notification title, text, and expanded text
+- Chinese/English order signal, pickup-code, and status parsing
+- Task persistence and update merging
+- Basic brand/source labeling for supported apps
+- Floating island overlay, expandable active-task list, and per-task complete/dismiss actions
+- Parser regression tests and GitHub Actions build/test pipeline
 
-> Limitation: Android's notification access only exposes content published in notifications. It cannot read private in-app order screens or guarantee deep-link behavior for every third-party app.
+## Build status
+Latest main commit: `62c6fc9b4867a0a014b51c906d64429e15674456`
 
-## Next development target: v0.3.2
-- Mark an individual task complete/closed while preserving history
-- Dismiss/delete individual tasks
-- Separate active and historical tasks
-- Sort by most recently updated
-- Preserve pickup codes and order details across notification updates
-- Prevent duplicate or delayed notifications from rolling status backward
-- Add status-transition regression tests
+GitHub Actions completed successfully: unit tests passed, debug APK assembled, and APK/test reports uploaded as workflow artifacts.
 
-## Build and device verification
-Build and install validation must be performed with Android SDK/Gradle on a compatible development environment and then tested on the target Samsung device. Core logic smoke tests alone do not prove a full APK build or real-device behavior.
+- [Latest successful build and APK artifact](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50434269551)
+- [All build runs](https://github.com/slimcheng001/One-Island-9.5/actions)
 
-## Project status
-Repository initialized. Source integration and v0.3.2 implementation are the next steps.
+The current APK is a **debug development preview**, not a signed production release. Workflow artifacts expire after a limited retention period; use the latest successful Actions run to download.
+
+## Install and first-run setup
+1. Download the `One-Island-9.5-debug-apk` artifact ZIP from the successful Actions run and extract the APK.
+2. Install the APK on the target Android phone. If Android blocks installation, allow install-from-this-source for the browser/file manager used to open the APK, then retry.
+3. Open One Island and tap **授权通知访问**. In Android notification-access settings, enable One Island.
+4. Tap **授权悬浮窗** and grant display-over-other-apps permission.
+5. In **通知来源白名单**, enable only the apps whose notifications you want One Island to process.
+6. Tap **启动灵动岛悬浮窗**.
+7. Place a test order or trigger a test notification from a whitelisted app. Expand the island to inspect its task card, status, and any extracted pickup code.
+
+If no task appears, check that the source app is enabled in the whitelist, that its notification is actually delivered, and that One Island has notification access. Refresh the source-app list if an app is missing.
+
+## Important limitations
+- Android notification access only exposes information posted in notifications. It cannot read private in-app order screens or hidden API state.
+- Some apps do not include pickup codes/order IDs in notification text; extraction cannot show data that the source notification never provides.
+- Status parsing is heuristic and supports common Chinese/English wording. Real-world app notification formats need device testing and additional parser rules.
+- Current build has not yet been verified on the target Samsung device; OEM background restrictions, overlay positioning, and notification formats may need adjustments.
+- The current APK is a debug build. A release signing configuration and production packaging are future work.
+
+## Next development priorities
+1. Verify notification and overlay behavior on the SM-S9480 / Android 17 / One UI 9.
+2. Expand source-specific notification parsers and brand icons/visual presentation.
+3. Improve notification update identity and status rollback protection.
+4. Add a task history screen and clearer permission/diagnostic status in the app.
+5. Create a signed release APK after real-device testing.
