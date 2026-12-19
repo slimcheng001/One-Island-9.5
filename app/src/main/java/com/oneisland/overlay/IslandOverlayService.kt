@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import com.oneisland.core.tasks.OrderTask
 import com.oneisland.core.tasks.TaskRepository
+import com.oneisland.core.tasks.BrandResolver
 
 /** Floating pill with tap-to-expand active task summaries; refreshes on task broadcast. */
 class IslandOverlayService : Service() {
