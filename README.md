@@ -100,7 +100,9 @@ One UI 9.5 的灵动岛是系统 UI，基于 Android 系统通知/Live Updates�
   - `apksigner verify`：APK Signature Scheme v2 / Android Debug 证书；
   - `aapt2 dump badging`：versionCode 120 / versionName 1.2.0；权限仅 `POST_NOTIFICATIONS`、`SYSTEM_ALERT_WINDOW`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`。
 
-CI/发布：[Android Build & Tests](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml)。v1.2.0 的 CI/Release 链接记录在最终交付说明与 [验证报告](docs/v1.2.0-verification.md)。
+CI/发布：[Android Build & Tests](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml)。
+- **v1.2.0 main CI**：[run #62](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50499820566)（`9cf8968`）成功；tests/lint/assemble/artifacts 均通过。
+- **v1.2.0 Release**：tag [run #63](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50500065953) 成功；[Release v1.2.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.2.0)（pre-release）资产 `One-Island-9.5-v1.2.0-debug.apk` 1,146,516 字节，状态 uploaded；[下载直链](https://github.com/slimcheng001/One-Island-9.5/releases/download/v1.2.0/One-Island-9.5-v1.2.0-debug.apk)。
 
 ## 项目结构
 
