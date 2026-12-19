@@ -1,7 +1,10 @@
 package com.oneisland.overlay
 
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -25,14 +28,22 @@ class IslandOverlayService : Service() {
     private var root: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var expanded = false
-    private val taskChanged = android.content.BroadcastReceiver { _, _ -> refresh() }
+    private val taskChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_TASKS_CHANGED) refresh()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val filter = android.content.IntentFilter(ACTION_TASKS_CHANGED)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(taskChanged, filter, RECEIVER_NOT_EXPORTED) else { @Suppress("DEPRECATION") registerReceiver(taskChanged, filter) }
+        val filter = IntentFilter(ACTION_TASKS_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(taskChanged, filter, RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(taskChanged, filter)
+        }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 14, 18, 14)
