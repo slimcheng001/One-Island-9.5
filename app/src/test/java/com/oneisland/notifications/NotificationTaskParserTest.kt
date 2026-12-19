@@ -18,6 +18,16 @@ class NotificationTaskParserTest {
         assertEquals("7124", parsed?.pickupCode)
     }
 
+    @Test fun detectsChinesePickupCodeSynonyms() {
+        val parsed = NotificationTaskParser.parse("取餐通知", "请凭提货码 ZX91 领取", "")
+        assertEquals("ZX91", parsed?.pickupCode)
+    }
+
+    @Test fun foodReadyPhraseIsRecognizedAsPickupReady() {
+        val parsed = NotificationTaskParser.parse("KFC", "Your food is ready", "")
+        assertEquals(OrderProgress.READY_FOR_PICKUP, parsed?.progress)
+    }
+
     @Test fun terminalCancellationWinsOverReadyPhrase() {
         val parsed = NotificationTaskParser.parse("Order", "Ready for pickup, but order cancelled", "")
         assertEquals(OrderProgress.CANCELLED, parsed?.progress)
