@@ -72,7 +72,6 @@ class TaskMergerTest {
         assertEquals(listOf(active), TaskLifecycle.active(listOf(active, history)))
         assertEquals(listOf(history), TaskLifecycle.history(listOf(active, history)))
     }
-}
 
     @Test fun dismissedTaskCanBeRestoredByExplicitUserAction() {
         val dismissed = TaskLifecycle.dismiss(task(), 300L)
@@ -88,3 +87,4 @@ class TaskMergerTest {
         assertEquals(OrderProgress.READY_FOR_PICKUP, restored.progress)
         assertEquals("A038", restored.pickupCode)
     }
+}
