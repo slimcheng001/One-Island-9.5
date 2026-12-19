@@ -33,13 +33,23 @@ class NotificationTaskParserTest {
         assertEquals(OrderProgress.DELIVERED, parsed?.progress)
     }
 
-    @Test fun unrelatedNotificationIsIgnored() {\n        assertNull(NotificationTaskParser.parse("Special offer", "Save 20% today", ""))\n    }\n\n    @Test fun orderNotificationWithoutKnownStatusIsKept() {\n        val parsed = NotificationTaskParser.parse("Order #123", "Your order details are available", "")\n        assertEquals(OrderProgress.UNKNOWN, parsed?.progress)\n    }\n\n    @Test fun emptyNotificationIsIgnored() {
+    @Test fun unrelatedNotificationIsIgnored() {
+        assertNull(NotificationTaskParser.parse("Special offer", "Save 20% today", ""))
+    }
+
+    @Test fun orderNotificationWithoutKnownStatusIsKept() {
+        val parsed = NotificationTaskParser.parse("Order #123", "Your order details are available", "")
+        assertEquals(OrderProgress.UNKNOWN, parsed?.progress)
+    }
+
+    @Test fun emptyNotificationIsIgnored() {
         assertNull(NotificationTaskParser.parse("", "", ""))
     }
 
     @Test fun duplicateTextIsCollapsed() {
         val parsed = NotificationTaskParser.parse("Order", "Preparing", "Preparing")
-        assertEquals("Order\nPreparing", parsed?.details)
+        assertEquals("Order
+Preparing", parsed?.details)
         assertEquals(OrderProgress.PREPARING, parsed?.progress)
     }
 }
