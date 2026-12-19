@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
  * The key is the event id, which is also its `mediaSessionKey`:
  * `media:<package>:<sessionToken.hashCode()>`. [MediaSessionMonitor] registers
  * every visible controller and removes it when the session goes away or the
- * monitor stops. The overlay dispatches play/pause/next/previous through
+ * monitor stops. The in-app Now Playing card dispatches play/pause/next/previous through
  * [dispatch] without holding a controller itself, so a stale card cannot reach a
  * session that is gone and the monitor stays the single owner of callbacks.
  *

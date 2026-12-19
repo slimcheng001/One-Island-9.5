@@ -4,7 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Small Android-free time formatting helpers shared by the app and overlay. */
+/** Small Android-free time formatting helpers shared by the app and notification publisher. */
 object TimeFormat {
     fun relative(nowMillis: Long, thenMillis: Long): String {
         if (thenMillis <= 0L) return "未知时间"

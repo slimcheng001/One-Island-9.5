@@ -237,10 +237,13 @@ object EventMerger {
             if (!event.isActive || event.type == IslandEventType.MUSIC) return@map event
             if (event.sourcePackage != sourcePackage || event.notificationKey != notificationKey) return@map event
             val next = when (event.type) {
-                IslandEventType.ORDER, IslandEventType.DELIVERY, IslandEventType.PICKUP -> when (event.progress) {
-                    OrderProgress.PICKED_UP, OrderProgress.DELIVERED ->
+                IslandEventType.ORDER, IslandEventType.DELIVERY, IslandEventType.PICKUP -> when {
+                    // For delivery, "picked up" means the courier has the food; the
+                    // delivery is still ongoing and stays visible like an unfinished order.
+                    event.type == IslandEventType.DELIVERY && event.progress == OrderProgress.PICKED_UP -> event
+                    event.progress == OrderProgress.PICKED_UP || event.progress == OrderProgress.DELIVERED ->
                         event.closed(UserLifecycle.COMPLETED, CloseReason.COMPLETED, nowMillis)
-                    OrderProgress.CANCELLED ->
+                    event.progress == OrderProgress.CANCELLED ->
                         event.closed(UserLifecycle.DISMISSED, CloseReason.NOTIFICATION_REMOVED, nowMillis)
                     // Keep an unfinished order/code visible until it expires or the user closes it.
                     else -> event

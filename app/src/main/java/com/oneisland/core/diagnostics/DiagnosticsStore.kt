@@ -148,7 +148,7 @@ class DiagnosticsStore(context: Context) {
     }
 }
 
-/** In-process listener state, used for live status badges in the UI and overlay. */
+/** In-process listener state, used for live status badges in the UI. */
 object ListenerRuntime {
     @Volatile
     var connected: Boolean = false

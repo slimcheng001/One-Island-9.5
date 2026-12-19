@@ -2,7 +2,7 @@ package com.oneisland.core.settings
 
 import android.content.Context
 
-/** User preferences that affect event intake and island behaviour. */
+/** User preferences that affect event intake and system-notification presentation. */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("one_island_settings_v1", Context.MODE_PRIVATE)
 
@@ -15,23 +15,21 @@ class AppSettings(context: Context) {
     val navigationRecognitionEnabled: Boolean get() = prefs.getBoolean(KEY_NAVIGATION, true)
     fun setNavigationRecognitionEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_NAVIGATION, value).apply()
 
-    /** 0 means the expanded island stays open until the user collapses it. */
-    val autoCollapseSeconds: Int
-        get() = prefs.getInt(KEY_AUTO_COLLAPSE_SECONDS, DEFAULT_AUTO_COLLAPSE_SECONDS)
-
-    fun setAutoCollapseSeconds(value: Int) {
-        prefs.edit().putInt(KEY_AUTO_COLLAPSE_SECONDS, value.coerceIn(0, 120)).apply()
-    }
-
     val musicControlsEnabled: Boolean get() = prefs.getBoolean(KEY_MUSIC_CONTROLS, true)
     fun setMusicControlsEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_MUSIC_CONTROLS, value).apply()
 
+    /**
+     * Whether One Island posts its ongoing system notification for active order,
+     * pickup, delivery and navigation activities. Does not affect source tracking.
+     */
+    val liveNotificationsEnabled: Boolean get() = prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
+    fun setLiveNotificationsEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_LIVE_NOTIFICATIONS, value).apply()
+
     companion object {
-        const val DEFAULT_AUTO_COLLAPSE_SECONDS = 12
         private const val KEY_MEDIA = "media_enabled"
         private const val KEY_GENERAL = "general_enabled"
         private const val KEY_NAVIGATION = "navigation_enabled"
-        private const val KEY_AUTO_COLLAPSE_SECONDS = "auto_collapse_seconds"
         private const val KEY_MUSIC_CONTROLS = "music_controls_enabled"
+        private const val KEY_LIVE_NOTIFICATIONS = "live_notifications_enabled"
     }
 }

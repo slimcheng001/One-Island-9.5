@@ -38,6 +38,17 @@ enum class OrderProgress(val rank: Int) {
             this == READY_FOR_PICKUP || this == PICKED_UP || this == DELIVERED
 }
 
+/**
+ * "Picked up" ends a pickup order, but for delivery it means the courier collected the
+ * food and delivery tracking is still in progress. Only delivered/cancelled end a
+ * delivery activity.
+ */
+fun OrderProgress.isTerminalFor(type: IslandEventType): Boolean = when (type) {
+    IslandEventType.DELIVERY -> this == OrderProgress.DELIVERED || this == OrderProgress.CANCELLED
+    IslandEventType.ORDER, IslandEventType.PICKUP -> isTerminal
+    else -> isTerminal
+}
+
 enum class UserLifecycle { ACTIVE, COMPLETED, DISMISSED }
 
 /** Why an event left the active island. */

@@ -20,7 +20,13 @@ object EventPolicy {
         progress: OrderProgress,
         playback: PlaybackStatus
     ): Long = when (type) {
-        IslandEventType.ORDER, IslandEventType.DELIVERY, IslandEventType.PICKUP -> when (progress) {
+        IslandEventType.DELIVERY -> when (progress) {
+            OrderProgress.READY_FOR_PICKUP -> ORDER_READY_TTL_MS
+            OrderProgress.CANCELLED, OrderProgress.DELIVERED -> 2 * HOUR_MS
+            // Courier pickup is still active delivery tracking; keep the normal TTL.
+            else -> ORDER_TTL_MS
+        }
+        IslandEventType.ORDER, IslandEventType.PICKUP -> when (progress) {
             OrderProgress.READY_FOR_PICKUP -> ORDER_READY_TTL_MS
             OrderProgress.CANCELLED, OrderProgress.PICKED_UP, OrderProgress.DELIVERED -> 2 * HOUR_MS
             else -> ORDER_TTL_MS
@@ -49,7 +55,14 @@ object EventPolicy {
         playback: PlaybackStatus
     ): Int = when (type) {
         IslandEventType.NAVIGATION -> 96
-        IslandEventType.ORDER, IslandEventType.DELIVERY, IslandEventType.PICKUP -> when (progress) {
+        IslandEventType.DELIVERY -> when (progress) {
+            OrderProgress.CANCELLED -> 93
+            OrderProgress.READY_FOR_PICKUP -> 92
+            OrderProgress.DELIVERED -> 68
+            // Picked up by the courier is still an in-progress delivery.
+            else -> 84
+        }
+        IslandEventType.ORDER, IslandEventType.PICKUP -> when (progress) {
             OrderProgress.CANCELLED -> 93
             OrderProgress.READY_FOR_PICKUP -> 92
             OrderProgress.PICKED_UP -> 74

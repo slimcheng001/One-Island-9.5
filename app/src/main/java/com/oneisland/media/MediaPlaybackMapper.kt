@@ -35,7 +35,7 @@ import com.oneisland.core.events.PlaybackStatus
  *    advertised.
  *  - NEXT / PREVIOUS only while ACTION_SKIP_TO_NEXT / ACTION_SKIP_TO_PREVIOUS is
  *    advertised.
- *  - No advertised action (or a hidden state) yields an empty set; the overlay
+ *  - No advertised action (or a hidden state) yields an empty set; the in-app
  *    hides the controls.
  */
 object MediaPlaybackMapper {
@@ -118,7 +118,7 @@ object MediaPlaybackMapper {
     }
 
     /**
-     * Filters the advertised action bit mask down to the controls the overlay may
+     * Filters the advertised action bit mask down to the controls the app may
      * show for this state. Returns an empty set for hidden states too, so a caller
      * that only looks at the actions can never offer controls for a session that
      * should not be displayed.

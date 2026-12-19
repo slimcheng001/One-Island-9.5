@@ -12,6 +12,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -21,6 +23,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -35,6 +38,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import com.oneisland.core.AppActions
 import com.oneisland.core.diagnostics.DiagnosticsStore
 import com.oneisland.core.diagnostics.ListenerRuntime
 import com.oneisland.core.events.CloseReason
@@ -42,14 +48,15 @@ import com.oneisland.core.events.EventPolicy
 import com.oneisland.core.events.EventRepository
 import com.oneisland.core.events.IslandEvent
 import com.oneisland.core.events.IslandEventType
+import com.oneisland.core.events.MediaAction
 import com.oneisland.core.events.PlaybackStatus
 import com.oneisland.core.settings.AppSettings
 import com.oneisland.core.tasks.NotificationSourceSettings
 import com.oneisland.core.util.TimeFormat
-import com.oneisland.notifications.IslandNotificationListener
-import com.oneisland.overlay.IslandOverlayService
-import com.oneisland.overlay.OverlayRuntime
-import com.oneisland.overlay.OverlayState
+import com.oneisland.media.MediaSessionRegistry
+import com.oneisland.notifications.EventNotificationPublisher
+import com.oneisland.notifications.LiveNotificationRuntime
+import com.oneisland.notifications.LiveNotificationState
 import com.oneisland.ui.AppIcons
 import com.oneisland.ui.EventUi
 import com.oneisland.ui.IslandColors
@@ -70,9 +77,10 @@ private const val TAB_HISTORY = 2
 private const val TAB_DIAGNOSTICS = 3
 private const val REQ_POST_NOTIFICATIONS = 950
 private const val MAX_VISIBLE_ACTIVE_ROWS = 3
-private const val AUTO_COLLAPSE_OPTIONS = "0,8,12,20,30"
+private const val UI_PREFS = "one_island_ui_state_v1"
+private const val KEY_POST_NOTIFICATIONS_ASKED = "post_notifications_asked"
 
-/** Main control center: permissions, overlay lifecycle, events, sources, history and diagnostics. */
+/** Main control center: permissions, system live-activity notifications, events, sources, history and diagnostics. */
 class MainActivity : Activity() {
     private lateinit var appSettings: AppSettings
     private lateinit var sourceSettings: NotificationSourceSettings
@@ -85,12 +93,12 @@ class MainActivity : Activity() {
     private lateinit var pageScroll: ScrollView
     private lateinit var pageHost: LinearLayout
     private lateinit var navItems: List<TabItem>
-    private var headerView: LinearLayout? = null
     private var currentTab = TAB_HOME
     private var versionName = "1.0.0"
     private var receiverRegistered = false
-    private var pendingStartOverlay = false
     private var lastPermissions: PermissionSnapshot? = null
+    private var backCallback: OnBackInvokedCallback? = null
+    private val artworkCache = LruCache<String, Bitmap>(8)
 
     private var sourceEntries: List<SourceEntry>? = null
     private var sourceLoadError: String? = null
@@ -111,8 +119,9 @@ class MainActivity : Activity() {
 
     private data class PermissionSnapshot(
         val listenerAccess: Boolean,
-        val overlayAccess: Boolean,
         val postNotifications: Boolean,
+        val promotionAllowed: Boolean,
+        val liveUpdatesSupported: Boolean,
         val batteryUnrestricted: Boolean
     )
 
@@ -123,18 +132,12 @@ class MainActivity : Activity() {
     private val runtimeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                IslandOverlayService.ACTION_STATE_CHANGED -> {
-                    updateHeaderInset()
+                AppActions.LISTENER_STATE_CHANGED -> {
                     if (currentTab == TAB_HOME || currentTab == TAB_DIAGNOSTICS) {
                         showTab(currentTab, preserveScroll = true)
                     }
                 }
-                IslandNotificationListener.ACTION_LISTENER_STATE_CHANGED -> {
-                    if (currentTab == TAB_HOME || currentTab == TAB_DIAGNOSTICS) {
-                        showTab(currentTab, preserveScroll = true)
-                    }
-                }
-                IslandOverlayService.ACTION_TASKS_CHANGED -> {
+                AppActions.EVENTS_CHANGED -> {
                     uiHandler.removeCallbacks(eventsRefreshRunnable)
                     uiHandler.postDelayed(eventsRefreshRunnable, 300L)
                 }
@@ -154,7 +157,7 @@ class MainActivity : Activity() {
         buildRoot()
         setContentView(root)
         applySystemBarAppearance()
-        updateHeaderInset()
+        registerBackCallback()
         root.requestApplyInsets()
         showTab(TAB_HOME, preserveScroll = false)
     }
@@ -162,13 +165,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applySystemBarAppearance()
-        updateHeaderInset()
         registerRuntimeReceiver()
-        if (OverlayRuntime.state == OverlayState.RUNNING) {
-            // Opening the control center should reveal the page underneath; the
-            // compact island stays visible above the shifted header.
-            sendBroadcast(Intent(IslandOverlayService.ACTION_COLLAPSE_OVERLAY).setPackage(packageName))
-        }
+        reconcileLiveNotification()
         val snapshot = readPermissions()
         val previous = lastPermissions
         lastPermissions = snapshot
@@ -185,19 +183,42 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterRuntimeReceiver()
+        unregisterBackCallback()
         uiHandler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         super.onDestroy()
     }
 
+    @SuppressLint("GestureBackNavigation")
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        // Used on API < 33. On API 33+ the OnBackInvokedCallback below handles back so
+        // predictive back and gesture navigation stay consistent with targetSdk 36.
+        handleBack()
+    }
+
+    private fun registerBackCallback() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val callback = OnBackInvokedCallback { handleBack() }
+        backCallback = callback
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            callback
+        )
+    }
+
+    private fun unregisterBackCallback() {
+        if (Build.VERSION.SDK_INT < 33) return
+        backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        backCallback = null
+    }
+
+    private fun handleBack() {
         if (currentTab != TAB_HOME) {
             hideKeyboard()
             showTab(TAB_HOME, preserveScroll = false)
         } else {
-            @Suppress("DEPRECATION")
-            super.onBackPressed()
+            finish()
         }
     }
 
@@ -208,17 +229,15 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_POST_NOTIFICATIONS) return
-        if (!SystemPermissions.hasPostNotifications(this)) {
-            showToast("系统通知权限未开启：悬浮窗仍可运行，但常驻通知可能不显示")
-        }
-        val shouldStart = pendingStartOverlay
-        pendingStartOverlay = false
-        if (shouldStart) {
-            startOverlayInternal()
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            EventNotificationPublisher.sync(applicationContext, clearDismissal = true)
+            showToast("系统通知权限已开启，实时活动将以系统通知显示")
         } else {
-            lastPermissions = readPermissions()
-            showTab(currentTab, preserveScroll = true)
+            showToast("系统通知权限未开启：One Island 无法发布实时活动通知")
         }
+        lastPermissions = readPermissions()
+        showTab(currentTab, preserveScroll = true)
     }
 
     // -- window and root ------------------------------------------------------
@@ -291,7 +310,6 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(10), dp(20), dp(8))
         }
-        headerView = header
         header.addView(IslandLogoView(this), lp(40, 40))
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleColumn.addView(
@@ -417,19 +435,11 @@ class MainActivity : Activity() {
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
-    /** Leave room for the live overlay pill so it does not cover our own header. */
-    private fun updateHeaderInset() {
-        val covered = OverlayRuntime.state == OverlayState.RUNNING || OverlayRuntime.state == OverlayState.STARTING
-        headerView?.setPadding(dp(20), dp(if (covered) 58 else 10), dp(20), dp(8))
-    }
-
-    @SuppressLint("UnspecifiedRegisterReceiverFlag")
     private fun registerRuntimeReceiver() {
         if (receiverRegistered) return
         val filter = IntentFilter().apply {
-            addAction(IslandOverlayService.ACTION_STATE_CHANGED)
-            addAction(IslandOverlayService.ACTION_TASKS_CHANGED)
-            addAction(IslandNotificationListener.ACTION_LISTENER_STATE_CHANGED)
+            addAction(AppActions.EVENTS_CHANGED)
+            addAction(AppActions.LISTENER_STATE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(runtimeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -448,96 +458,65 @@ class MainActivity : Activity() {
 
     // -- permission helpers ---------------------------------------------------
 
-    private fun readPermissions(): PermissionSnapshot = PermissionSnapshot(
-        listenerAccess = SystemPermissions.hasNotificationListenerAccess(this),
-        overlayAccess = SystemPermissions.hasOverlayAccess(this),
-        postNotifications = SystemPermissions.hasPostNotifications(this),
-        batteryUnrestricted = SystemPermissions.isIgnoringBatteryOptimizations(this)
-    )
+    private fun readPermissions(): PermissionSnapshot {
+        val liveUpdatesSupported = SystemPermissions.supportsLiveUpdates()
+        return PermissionSnapshot(
+            listenerAccess = SystemPermissions.hasNotificationListenerAccess(this),
+            postNotifications = SystemPermissions.canPostSystemNotifications(this),
+            promotionAllowed = liveUpdatesSupported && SystemPermissions.canPostPromotedNotifications(this),
+            liveUpdatesSupported = liveUpdatesSupported,
+            batteryUnrestricted = SystemPermissions.isIgnoringBatteryOptimizations(this)
+        )
+    }
 
     private fun guidanceAfter(previous: PermissionSnapshot, current: PermissionSnapshot): String? {
         if (!previous.listenerAccess && current.listenerAccess) {
-            return if (current.overlayAccess) {
-                "通知访问已开启，权限已就绪，可以启动灵动岛了"
-            } else {
-                "通知访问已开启，下一步：授予悬浮窗权限"
+            return when {
+                !current.postNotifications -> "通知访问已开启，下一步：允许系统通知"
+                current.liveUpdatesSupported && !current.promotionAllowed ->
+                    "通知访问已开启。建议开启实时更新（Live Updates），让实时活动显示在状态栏/灵动岛"
+                else -> "通知访问已开启，实时活动会自动显示为系统通知"
             }
         }
-        if (!previous.overlayAccess && current.overlayAccess) {
-            return if (current.listenerAccess) {
-                "悬浮窗权限已开启，权限已就绪，可以启动灵动岛了"
+        if (!previous.postNotifications && current.postNotifications) {
+            return if (current.liveUpdatesSupported && !current.promotionAllowed) {
+                "系统通知已允许，下一步：开启实时更新（Live Updates）"
             } else {
-                "悬浮窗权限已开启，下一步：开启通知访问"
+                "系统通知已允许，One Island 可以发布实时活动通知了"
             }
+        }
+        if (!previous.promotionAllowed && current.promotionAllowed && current.liveUpdatesSupported) {
+            return "实时更新（Live Updates）已允许，实时活动可显示在状态栏或系统灵动岛"
         }
         return null
     }
 
-    private fun startOverlay() {
-        when (OverlayRuntime.state) {
-            OverlayState.RUNNING -> {
-                showToast("灵动岛已在运行")
-                return
-            }
-            OverlayState.STARTING -> {
-                showToast("灵动岛正在启动")
-                return
-            }
-            else -> Unit
-        }
-        if (!SystemPermissions.hasNotificationListenerAccess(this)) {
-            showToast("请先开启通知访问权限")
-            SystemPermissions.openNotificationListenerSettings(this)
-            return
-        }
-        if (!SystemPermissions.hasOverlayAccess(this)) {
-            showToast("请先授予悬浮窗权限")
-            SystemPermissions.openOverlaySettings(this)
-            return
-        }
+    private fun requestPostNotificationsOrSettings() {
         if (Build.VERSION.SDK_INT >= 33 && !SystemPermissions.hasPostNotifications(this)) {
-            pendingStartOverlay = true
-            showToast("Android 需要系统通知权限来显示灵动岛常驻通知；拒绝后悬浮窗仍可运行")
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
-            return
+            val prefs = getSharedPreferences(UI_PREFS, MODE_PRIVATE)
+            if (!prefs.getBoolean(KEY_POST_NOTIFICATIONS_ASKED, false)) {
+                prefs.edit().putBoolean(KEY_POST_NOTIFICATIONS_ASKED, true).apply()
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+                return
+            }
         }
-        startOverlayInternal()
+        SystemPermissions.openAppNotificationSettings(this)
     }
 
-    private fun startOverlayInternal() {
-        if (!SystemPermissions.hasNotificationListenerAccess(this) || !SystemPermissions.hasOverlayAccess(this)) {
-            showToast("权限尚未就绪，请先完成权限设置")
-            return
-        }
-        if (OverlayRuntime.state == OverlayState.RUNNING || OverlayRuntime.state == OverlayState.STARTING) return
-        OverlayRuntime.set(OverlayState.STARTING)
-        updateHeaderInset()
-        try {
-            startForegroundService(Intent(this, IslandOverlayService::class.java))
-        } catch (error: Exception) {
-            val message = "启动灵动岛失败：${error.javaClass.simpleName}"
-            OverlayRuntime.set(OverlayState.ERROR, message)
-            diagnostics.recordError(message)
-            showToast("启动失败：${error.javaClass.simpleName}，请在诊断页查看")
-        }
+    /** Keeps the posted system notification consistent with persisted events and settings. */
+    private fun reconcileLiveNotification(clearDismissal: Boolean = false) {
+        runCatching { EventNotificationPublisher.sync(applicationContext, clearDismissal) }
+            .onFailure { diagnostics.recordError("同步实时活动通知失败：${it.javaClass.simpleName}") }
+    }
+
+    private fun resyncLiveNotification(clearDismissal: Boolean, message: String? = null) {
+        reconcileLiveNotification(clearDismissal)
+        message?.let(::showToast)
         showTab(currentTab, preserveScroll = true)
     }
 
-    private fun stopOverlay() {
-        val stopped = runCatching { stopService(Intent(this, IslandOverlayService::class.java)) }
-            .onFailure {
-                diagnostics.recordError("停止灵动岛失败：${it.javaClass.simpleName}")
-                showToast("停止失败，请重试")
-            }
-            .getOrDefault(false)
-        if (!stopped) {
-            OverlayRuntime.set(OverlayState.STOPPED)
-            showTab(currentTab, preserveScroll = true)
-        }
-    }
-
     private fun notifySettingsChanged() {
-        sendBroadcast(Intent(IslandNotificationListener.ACTION_SETTINGS_CHANGED).setPackage(packageName))
+        sendBroadcast(Intent(AppActions.SETTINGS_CHANGED).setPackage(packageName))
     }
 
     // -- home page ------------------------------------------------------------
@@ -546,10 +525,15 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val events = visibleActiveEvents(now)
         val permissions = readPermissions()
+        val nowPlaying = events.firstOrNull { it.type == IslandEventType.MUSIC }
+        val feedEvents = events.filter { it.type != IslandEventType.MUSIC }
         pageHost.addView(buildHero(events, permissions, now), lp(MATCH, WRAP))
         pageHost.addView(buildSetupCard(permissions), lp(MATCH, WRAP, top = 14))
-        pageHost.addView(buildOverlayCard(permissions), lp(MATCH, WRAP, top = 14))
-        pageHost.addView(buildActiveCard(events, now), lp(MATCH, WRAP, top = 14))
+        pageHost.addView(buildNotificationCard(permissions), lp(MATCH, WRAP, top = 14))
+        if (nowPlaying != null) {
+            pageHost.addView(buildNowPlayingCard(nowPlaying), lp(MATCH, WRAP, top = 14))
+        }
+        pageHost.addView(buildActiveCard(feedEvents, now), lp(MATCH, WRAP, top = 14))
         pageHost.addView(buildPreferencesCard(), lp(MATCH, WRAP, top = 14))
         pageHost.addView(buildPrivacyCard(), lp(MATCH, WRAP, top = 14))
         pageHost.addView(
@@ -593,20 +577,20 @@ class MainActivity : Activity() {
         val statusText: String
         val statusColor: Int
         when {
-            OverlayRuntime.state == OverlayState.RUNNING -> {
-                statusText = "运行中"
-                statusColor = IslandColors.SUCCESS
-            }
-            OverlayRuntime.state == OverlayState.ERROR -> {
-                statusText = "启动失败"
-                statusColor = IslandColors.DANGER
-            }
-            !permissions.listenerAccess || !permissions.overlayAccess -> {
+            !permissions.listenerAccess || !permissions.postNotifications -> {
                 statusText = "待配置"
                 statusColor = IslandColors.WARNING
             }
+            !appSettings.liveNotificationsEnabled -> {
+                statusText = "已暂停"
+                statusColor = IslandColors.TEXT_SECONDARY
+            }
+            permissions.liveUpdatesSupported && permissions.promotionAllowed -> {
+                statusText = "实时更新"
+                statusColor = IslandColors.SUCCESS
+            }
             else -> {
-                statusText = "已就绪"
+                statusText = "系统通知"
                 statusColor = IslandColors.PRIMARY
             }
         }
@@ -631,7 +615,7 @@ class MainActivity : Activity() {
         card.addView(
             Ui.textView(
                 this,
-                "真实通知 · 实时媒体 · 取餐码 · 导航提示",
+                "系统通知 · 实时活动 · 取餐码 · 导航提示",
                 12f,
                 IslandColors.alpha(Color.WHITE, 0.78f),
                 maxLines = 1
@@ -712,8 +696,9 @@ class MainActivity : Activity() {
 
     private fun idleIslandSubtitle(permissions: PermissionSnapshot): String = when {
         !permissions.listenerAccess -> "通知访问未开启"
+        !permissions.postNotifications -> "系统通知权限未开启"
         !ListenerRuntime.connected -> "等待通知监听连接"
-        else -> "等待真实通知"
+        else -> "等待实时活动"
     }
 
     private fun miniSubtitle(event: IslandEvent): String = when (event.type) {
@@ -734,7 +719,8 @@ class MainActivity : Activity() {
 
     private fun buildSetupCard(permissions: PermissionSnapshot): View {
         val card = surfaceCard()
-        val requiredDone = (if (permissions.listenerAccess) 1 else 0) + (if (permissions.overlayAccess) 1 else 0)
+        val requiredDone = (if (permissions.listenerAccess) 1 else 0) +
+            (if (permissions.postNotifications) 1 else 0)
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -742,7 +728,7 @@ class MainActivity : Activity() {
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleColumn.addView(Ui.textView(this, "开始使用", 15.5f, IslandColors.TEXT, "bold", 1))
         titleColumn.addView(
-            Ui.textView(this, "按步骤完成设置，才能接收真实通知", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
+            Ui.textView(this, "按步骤完成设置，One Island 才能把实时活动显示为系统通知", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
             lp(WRAP, WRAP, top = 2)
         )
         top.addView(titleColumn, lp(0, WRAP, 1f))
@@ -764,41 +750,49 @@ class MainActivity : Activity() {
 
         addSetupRow(
             card,
-            R.drawable.ic_overlay,
-            "悬浮窗权限",
-            if (permissions.overlayAccess) "已授权" else "未授权",
-            if (permissions.overlayAccess) IslandColors.SUCCESS else IslandColors.WARNING,
-            "允许 One Island 在其他应用上方显示灵动岛；Android 会单独弹窗确认。",
-            if (permissions.overlayAccess) "管理" else "去开启",
-            actionPrimary = !permissions.overlayAccess,
+            R.drawable.ic_info,
+            "系统通知权限",
+            if (permissions.postNotifications) "已允许" else "未允许",
+            if (permissions.postNotifications) IslandColors.SUCCESS else IslandColors.WARNING,
+            "One Island 通过系统通知呈现实时活动；没有此权限就无法发布实时活动通知。",
+            if (permissions.postNotifications) "管理" else "去开启",
+            actionPrimary = !permissions.postNotifications,
             showDivider = true
-        ) { SystemPermissions.openOverlaySettings(this) }
-
-        if (Build.VERSION.SDK_INT >= 33) {
-            addSetupRow(
-                card,
-                R.drawable.ic_info,
-                "系统通知权限",
-                if (permissions.postNotifications) "已允许" else "未开启",
-                if (permissions.postNotifications) IslandColors.SUCCESS else IslandColors.TEXT_SECONDARY,
-                "用于显示灵动岛运行时的常驻通知；未允许时悬浮窗本身仍可工作。",
-                if (permissions.postNotifications) "管理" else "去开启",
-                actionPrimary = false,
-                showDivider = true
-            ) { SystemPermissions.openAppNotificationSettings(this) }
-        } else {
-            addSetupRow(
-                card,
-                R.drawable.ic_info,
-                "系统通知权限",
-                "无需授权",
-                IslandColors.TEXT_TERTIARY,
-                "当前 Android 版本无需单独申请通知权限。",
-                null,
-                actionPrimary = false,
-                showDivider = true
-            ) {}
+        ) {
+            if (permissions.postNotifications) {
+                SystemPermissions.openAppNotificationSettings(this)
+            } else {
+                requestPostNotificationsOrSettings()
+            }
         }
+
+        addSetupRow(
+            card,
+            R.drawable.ic_bolt,
+            "实时更新（Live Updates）",
+            when {
+                !permissions.liveUpdatesSupported -> "当前系统不支持"
+                permissions.promotionAllowed -> "已允许"
+                else -> "未允许"
+            },
+            when {
+                !permissions.liveUpdatesSupported -> IslandColors.TEXT_TERTIARY
+                permissions.promotionAllowed -> IslandColors.SUCCESS
+                else -> IslandColors.WARNING
+            },
+            if (permissions.liveUpdatesSupported) {
+                "Android 16.1+/17+ 可将实时活动提升到状态栏、锁屏与 One UI 9.5 灵动岛/Now Bar；仅用于进行中的外卖、取餐与导航。"
+            } else {
+                "Android 16.1 及以上支持 Live Updates；当前设备以常规系统通知显示实时活动。"
+            },
+            when {
+                !permissions.liveUpdatesSupported -> null
+                permissions.promotionAllowed -> "管理"
+                else -> "去开启"
+            },
+            actionPrimary = permissions.liveUpdatesSupported && !permissions.promotionAllowed,
+            showDivider = true
+        ) { SystemPermissions.openNotificationPromotionSettings(this) }
 
         addSetupRow(
             card,
@@ -806,7 +800,7 @@ class MainActivity : Activity() {
             "后台运行",
             if (permissions.batteryUnrestricted) "不受限制" else "可能受限",
             if (permissions.batteryUnrestricted) IslandColors.SUCCESS else IslandColors.WARNING,
-            "One UI 省电策略可能停止悬浮窗。设为不受限制，并在最近任务中锁定 One Island。",
+            "One UI 省电策略可能停止通知监听。设为不受限制，并在最近任务中锁定 One Island。",
             if (permissions.batteryUnrestricted) "管理" else "去设置",
             actionPrimary = !permissions.batteryUnrestricted,
             showDivider = false
@@ -814,11 +808,12 @@ class MainActivity : Activity() {
 
         val hint = when {
             !permissions.listenerAccess -> "下一步：开启通知访问权限"
-            !permissions.overlayAccess -> "下一步：授予悬浮窗权限（Android 会单独确认）"
-            OverlayRuntime.state == OverlayState.ERROR -> "灵动岛启动失败，请查看诊断页的错误并重试"
-            OverlayRuntime.state != OverlayState.RUNNING && OverlayRuntime.state != OverlayState.STARTING ->
-                "必选权限已就绪，下一步：启动灵动岛"
-            else -> "一切就绪，正在接收真实通知"
+            !permissions.postNotifications -> "下一步：允许系统通知，One Island 才能发布实时活动"
+            permissions.liveUpdatesSupported && !permissions.promotionAllowed ->
+                "必选权限已就绪。建议开启实时更新（Live Updates），让系统把实时活动显示在状态栏/灵动岛"
+            !appSettings.liveNotificationsEnabled ->
+                "实时活动通知已暂停；可在下方“系统实时活动”卡片中重新开启"
+            else -> "一切就绪，实时活动会自动显示为系统通知"
         }
         val hintRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -878,95 +873,345 @@ class MainActivity : Activity() {
         if (showDivider) card.addView(Ui.divider(this, IslandColors.alpha(IslandColors.TEXT, 0.06f)), lp(MATCH, 1))
     }
 
-    private fun buildOverlayCard(permissions: PermissionSnapshot): View {
+    private fun buildNotificationCard(permissions: PermissionSnapshot): View {
         val card = surfaceCard()
-        val state = OverlayRuntime.state
+        val runtimeState = LiveNotificationRuntime.state
+        val stateLabel: String
+        val stateColor: Int
+        when {
+            !appSettings.liveNotificationsEnabled -> {
+                stateLabel = "已暂停"
+                stateColor = IslandColors.TEXT_SECONDARY
+            }
+            !permissions.postNotifications -> {
+                stateLabel = "需要通知权限"
+                stateColor = IslandColors.WARNING
+            }
+            runtimeState == LiveNotificationState.ERROR -> {
+                stateLabel = "发布失败"
+                stateColor = IslandColors.DANGER
+            }
+            runtimeState == LiveNotificationState.CHANNEL_BLOCKED -> {
+                stateLabel = "渠道已关闭"
+                stateColor = IslandColors.WARNING
+            }
+            runtimeState == LiveNotificationState.SYSTEM_NOTIFICATIONS_OFF -> {
+                stateLabel = "系统通知已关闭"
+                stateColor = IslandColors.WARNING
+            }
+            runtimeState == LiveNotificationState.SUPPRESSED -> {
+                stateLabel = "已从通知栏收起"
+                stateColor = IslandColors.TEXT_SECONDARY
+            }
+            runtimeState == LiveNotificationState.POSTED && LiveNotificationRuntime.promoted -> {
+                stateLabel = "Live Update 已提升"
+                stateColor = IslandColors.SUCCESS
+            }
+            runtimeState == LiveNotificationState.POSTED && LiveNotificationRuntime.promotionRequested -> {
+                stateLabel = "已发布（Live Update）"
+                stateColor = IslandColors.SUCCESS
+            }
+            runtimeState == LiveNotificationState.POSTED -> {
+                stateLabel = "已发布系统通知"
+                stateColor = IslandColors.SUCCESS
+            }
+            permissions.liveUpdatesSupported && permissions.promotionAllowed -> {
+                stateLabel = "Live Updates 可用"
+                stateColor = IslandColors.SUCCESS
+            }
+            else -> {
+                stateLabel = "标准系统通知"
+                stateColor = IslandColors.PRIMARY
+            }
+        }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        top.addView(iconBubble(R.drawable.ic_overlay, IslandColors.PRIMARY, 36), lp(36, 36))
+        top.addView(iconBubble(R.drawable.ic_bolt, IslandColors.PRIMARY, 36), lp(36, 36))
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(Ui.textView(this, "灵动岛悬浮窗", 14.5f, IslandColors.TEXT, "medium", 1))
+        column.addView(Ui.textView(this, "系统实时活动", 14.5f, IslandColors.TEXT, "medium", 1))
         column.addView(
-            Ui.textView(this, "在其他应用上方显示；点击紧凑岛可展开事件列表", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
+            Ui.textView(this, "由系统通知呈现 · 不使用悬浮窗", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
             lp(WRAP, WRAP, top = 2)
         )
         top.addView(column, lp(0, WRAP, 1f, ms = 11))
-        val stateColor = when (state) {
-            OverlayState.RUNNING -> IslandColors.SUCCESS
-            OverlayState.ERROR -> IslandColors.DANGER
-            OverlayState.STARTING -> IslandColors.PRIMARY
-            OverlayState.STOPPED -> IslandColors.TEXT_SECONDARY
-        }
-        top.addView(Ui.pill(this, state.label, stateColor, IslandColors.alpha(stateColor, 0.16f), sizeSp = 10f, paddingH = 9, paddingV = 4, strokeColor = IslandColors.alpha(stateColor, 0.28f)))
+        top.addView(
+            Ui.pill(
+                this,
+                stateLabel,
+                stateColor,
+                IslandColors.alpha(stateColor, 0.16f),
+                sizeSp = 10f,
+                paddingH = 9,
+                paddingV = 4,
+                strokeColor = IslandColors.alpha(stateColor, 0.28f)
+            )
+        )
         card.addView(top, lp(MATCH, WRAP))
-
-        val errorDetail = if (state == OverlayState.ERROR) OverlayRuntime.detail else null
-        if (!errorDetail.isNullOrBlank()) {
+        card.addView(
+            Ui.textView(
+                this,
+                "One Island 不再绘制悬浮窗。进行中的外卖、取餐与导航会汇总成一条系统通知；在 Android 16.1+/17+ 上会请求提升为 Live Update，供 One UI 9.5 的灵动岛/Now Bar、状态栏实时活动与锁屏展示。",
+                11f,
+                IslandColors.TEXT_SECONDARY,
+                maxLines = 5,
+                lineSpacingMultiplier = 1.12f
+            ),
+            lp(MATCH, WRAP, top = 8)
+        )
+        if (runtimeState == LiveNotificationState.SUPPRESSED) {
             card.addView(
-                Ui.textView(this, "错误：$errorDetail", 11.5f, IslandColors.DANGER, maxLines = 3, lineSpacingMultiplier = 1.1f),
-                lp(MATCH, WRAP, top = 9)
+                Ui.textView(
+                    this,
+                    "你已从通知栏收起实时活动；相同活动不会自动重发。出现新的实时活动，或点击“重新显示通知”后会恢复。",
+                    11f,
+                    IslandColors.WARNING,
+                    maxLines = 3,
+                    lineSpacingMultiplier = 1.1f
+                ),
+                lp(MATCH, WRAP, top = 8)
             )
         }
+        if (runtimeState == LiveNotificationState.POSTED && !LiveNotificationRuntime.promotionRequested &&
+            permissions.liveUpdatesSupported && !permissions.promotionAllowed
+        ) {
+            card.addView(
+                Ui.textView(
+                    this,
+                    "当前以标准系统通知发布。允许“实时更新（Live Updates）”后，系统才会把这条活动提升到状态栏/灵动岛。",
+                    11f,
+                    IslandColors.TEXT_TERTIARY,
+                    maxLines = 3,
+                    lineSpacingMultiplier = 1.1f
+                ),
+                lp(MATCH, WRAP, top = 8)
+            )
+        }
+        val errorDetail = LiveNotificationRuntime.lastError
+        if (runtimeState == LiveNotificationState.ERROR && !errorDetail.isNullOrBlank()) {
+            card.addView(
+                Ui.textView(this, "错误：$errorDetail", 11.5f, IslandColors.DANGER, maxLines = 3, lineSpacingMultiplier = 1.1f),
+                lp(MATCH, WRAP, top = 8)
+            )
+        }
+        addToggleRow(
+            card,
+            R.drawable.ic_bell,
+            "实时活动通知",
+            "只对进行中的订单、外卖、取餐与导航发布系统通知；普通聊天和音乐保留系统原生通知，不复制。",
+            appSettings.liveNotificationsEnabled,
+            showDivider = false
+        ) { checked ->
+            appSettings.setLiveNotificationsEnabled(checked)
+            notifySettingsChanged()
+            if (checked) {
+                EventNotificationPublisher.sync(applicationContext, clearDismissal = true)
+            } else {
+                EventNotificationPublisher.sync(applicationContext)
+            }
+            showTab(TAB_HOME, preserveScroll = true)
+        }
 
-        val starting = state == OverlayState.STARTING
-        val running = state == OverlayState.RUNNING
         val buttonTitle: String
         val iconRes: Int
-        val background: Drawable
-        val textColor: Int
+        val buttonAction: () -> Unit
         when {
-            starting -> {
-                buttonTitle = "正在启动…"
-                iconRes = R.drawable.ic_refresh
-                background = secondaryButtonBackground()
-                textColor = IslandColors.TEXT_SECONDARY
-            }
-            running -> {
-                buttonTitle = "关闭灵动岛"
-                iconRes = R.drawable.ic_close
-                background = dangerButtonBackground()
-                textColor = IslandColors.DANGER
-            }
-            !permissions.listenerAccess -> {
-                buttonTitle = "开启通知访问"
+            !permissions.postNotifications -> {
+                buttonTitle = "开启系统通知"
                 iconRes = R.drawable.ic_bell
-                background = primaryButtonBackground()
-                textColor = Color.WHITE
+                buttonAction = { requestPostNotificationsOrSettings() }
             }
-            !permissions.overlayAccess -> {
-                buttonTitle = "授予悬浮窗权限"
-                iconRes = R.drawable.ic_overlay
-                background = primaryButtonBackground()
-                textColor = Color.WHITE
+            !appSettings.liveNotificationsEnabled -> {
+                buttonTitle = "开启实时活动通知"
+                iconRes = R.drawable.ic_bolt
+                buttonAction = {
+                    appSettings.setLiveNotificationsEnabled(true)
+                    notifySettingsChanged()
+                    EventNotificationPublisher.sync(applicationContext, clearDismissal = true)
+                    showToast("实时活动通知已开启")
+                    showTab(TAB_HOME, preserveScroll = true)
+                }
+            }
+            runtimeState == LiveNotificationState.ERROR -> {
+                buttonTitle = "重试同步"
+                iconRes = R.drawable.ic_refresh
+                buttonAction = { resyncLiveNotification(clearDismissal = false, message = "已重新同步系统通知") }
+            }
+            runtimeState == LiveNotificationState.CHANNEL_BLOCKED ||
+                runtimeState == LiveNotificationState.SYSTEM_NOTIFICATIONS_OFF -> {
+                buttonTitle = "打开系统通知设置"
+                iconRes = R.drawable.ic_info
+                buttonAction = { SystemPermissions.openAppNotificationSettings(this) }
+            }
+            permissions.liveUpdatesSupported && !permissions.promotionAllowed -> {
+                buttonTitle = "开启 Live Updates"
+                iconRes = R.drawable.ic_bolt
+                buttonAction = { SystemPermissions.openNotificationPromotionSettings(this) }
+            }
+            runtimeState == LiveNotificationState.SUPPRESSED -> {
+                buttonTitle = "重新显示通知"
+                iconRes = R.drawable.ic_refresh
+                buttonAction = { resyncLiveNotification(clearDismissal = true, message = "已重新发布实时活动通知") }
             }
             else -> {
-                buttonTitle = "启动灵动岛"
-                iconRes = R.drawable.ic_bolt
-                background = primaryButtonBackground()
-                textColor = Color.WHITE
+                buttonTitle = "立即同步通知"
+                iconRes = R.drawable.ic_refresh
+                buttonAction = { resyncLiveNotification(clearDismissal = false, message = "已按当前活动同步系统通知") }
             }
         }
-        val action: (() -> Unit)? = when {
-            starting -> null
-            running -> ({ stopOverlay() })
-            else -> ({ startOverlay() })
-        }
         card.addView(
-            styledButton(buttonTitle, iconRes, background, textColor, textColor, action),
+            styledButton(buttonTitle, iconRes, primaryButtonBackground(), Color.WHITE, Color.WHITE, buttonAction),
             lp(MATCH, WRAP, top = 12)
         )
         card.addView(
             Ui.textView(
                 this,
-                "启动后会显示常驻运行通知。Android 13+ 首次启动会请求系统通知权限；拒绝后仍可启动悬浮窗。",
+                "普通聊天/提醒通知不会成为 Live Updates（Android 规则）；音乐由播放器自己的系统媒体通知/Now Bar 负责，One Island 不会重复发布。",
+                10.5f,
+                IslandColors.TEXT_TERTIARY,
+                maxLines = 4,
+                lineSpacingMultiplier = 1.1f
+            ),
+            lp(MATCH, WRAP, top = 8)
+        )
+        return card
+    }
+
+    private fun buildNowPlayingCard(event: IslandEvent): View {
+        val card = surfaceCard()
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(
+            Ui.textView(this, "正在播放", 15.5f, IslandColors.TEXT, "bold", 1),
+            lp(0, WRAP, 1f)
+        )
+        top.addView(
+            Ui.pill(
+                this,
+                event.playbackStatus.label,
+                EventUi.typeColor(IslandEventType.MUSIC),
+                IslandColors.alpha(EventUi.typeColor(IslandEventType.MUSIC), 0.14f),
+                sizeSp = 10f,
+                paddingH = 9,
+                paddingV = 4
+            )
+        )
+        card.addView(top, lp(MATCH, WRAP))
+        card.addView(
+            Ui.textView(this, "来自真实 MediaSession 的歌曲、歌手与可用控制", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
+            lp(MATCH, WRAP, top = 2)
+        )
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(11), 0, dp(4))
+        }
+        row.addView(musicArtwork(event, 60), lp(60, 60))
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(Ui.textView(this, event.trackTitle ?: event.title, 15f, IslandColors.TEXT, "medium", 2))
+        column.addView(
+            Ui.textView(
+                this,
+                event.artist?.takeIf { it.isNotBlank() } ?: "歌手信息未提供",
+                11.5f,
+                IslandColors.TEXT_SECONDARY,
+                maxLines = 1
+            ),
+            lp(WRAP, WRAP, top = 2)
+        )
+        column.addView(
+            Ui.textView(
+                this,
+                listOfNotNull(
+                    event.album?.takeIf { it.isNotBlank() },
+                    event.sourceLabel.takeIf { it.isNotBlank() }
+                ).joinToString(" · "),
+                10.5f,
+                IslandColors.TEXT_TERTIARY,
+                maxLines = 1
+            ),
+            lp(WRAP, WRAP, top = 2)
+        )
+        row.addView(column, lp(0, WRAP, 1f, ms = 12))
+        card.addView(row, lp(MATCH, WRAP))
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(2))
+        }
+        val actions = event.mediaActions
+        val playingLike = event.playbackStatus == PlaybackStatus.PLAYING ||
+            event.playbackStatus == PlaybackStatus.BUFFERING
+        val primaryAction = if (playingLike) {
+            MediaAction.PAUSE.takeIf { it in actions }
+        } else {
+            MediaAction.PLAY.takeIf { it in actions }
+        }
+        val hasAny = primaryAction != null || MediaAction.NEXT in actions || MediaAction.PREVIOUS in actions
+        if (!appSettings.musicControlsEnabled) {
+            controls.addView(Ui.textView(this, "媒体播放控制已关闭", 11.5f, IslandColors.TEXT_TERTIARY, maxLines = 2))
+        } else if (!hasAny) {
+            controls.addView(Ui.textView(this, "此应用未提供播放控制", 11.5f, IslandColors.TEXT_TERTIARY, maxLines = 2))
+        } else {
+            if (MediaAction.PREVIOUS in actions) {
+                controls.addView(
+                    Ui.iconButton(
+                        this,
+                        R.drawable.ic_previous,
+                        IslandColors.TEXT,
+                        IslandColors.alpha(IslandColors.TEXT, 0.07f),
+                        38,
+                        18,
+                        contentDescription = "上一首"
+                    ) { sendMediaCommand(event, MediaAction.PREVIOUS) },
+                    lp(38, 38, me = 8)
+                )
+            }
+            primaryAction?.let { action ->
+                val isPause = action == MediaAction.PAUSE
+                controls.addView(
+                    Ui.iconButton(
+                        this,
+                        if (isPause) R.drawable.ic_pause else R.drawable.ic_play,
+                        Color.WHITE,
+                        IslandColors.PRIMARY,
+                        42,
+                        20,
+                        contentDescription = if (isPause) "暂停" else "播放"
+                    ) { sendMediaCommand(event, action) },
+                    lp(42, 42, me = 8)
+                )
+            }
+            if (MediaAction.NEXT in actions) {
+                controls.addView(
+                    Ui.iconButton(
+                        this,
+                        R.drawable.ic_next,
+                        IslandColors.TEXT,
+                        IslandColors.alpha(IslandColors.TEXT, 0.07f),
+                        38,
+                        18,
+                        contentDescription = "下一首"
+                    ) { sendMediaCommand(event, MediaAction.NEXT) },
+                    lp(38, 38)
+                )
+            }
+        }
+        card.addView(controls, lp(MATCH, WRAP))
+        card.addView(
+            Ui.textView(
+                this,
+                "这里操作的是播放器真实声明的 MediaSession 控制；系统媒体通知/Now Bar 仍由播放器提供，One Island 不重复发布音乐实时活动。",
                 10.5f,
                 IslandColors.TEXT_TERTIARY,
                 maxLines = 3,
                 lineSpacingMultiplier = 1.1f
             ),
-            lp(MATCH, WRAP, top = 8)
+            lp(MATCH, WRAP, top = 6)
         )
         return card
     }
@@ -980,7 +1225,7 @@ class MainActivity : Activity() {
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleColumn.addView(Ui.textView(this, "实时事件", 15.5f, IslandColors.TEXT, "bold", 1))
         titleColumn.addView(
-            Ui.textView(this, "来自通知监听与媒体会话的当前内容", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
+            Ui.textView(this, "订单、外卖、取餐、导航与普通通知；音乐见「正在播放」", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
             lp(WRAP, WRAP, top = 2)
         )
         top.addView(titleColumn, lp(0, WRAP, 1f))
@@ -1017,7 +1262,7 @@ class MainActivity : Activity() {
                 card.addView(
                     Ui.textView(
                         this,
-                        "还有 ${events.size - MAX_VISIBLE_ACTIVE_ROWS} 项活动事件，在灵动岛或历史页查看。",
+                        "还有 ${events.size - MAX_VISIBLE_ACTIVE_ROWS} 项活动事件，可在历史页查看。",
                         10.5f,
                         IslandColors.TEXT_TERTIARY,
                         maxLines = 2
@@ -1115,7 +1360,7 @@ class MainActivity : Activity() {
         val card = surfaceCard()
         card.addView(Ui.textView(this, "显示偏好", 15.5f, IslandColors.TEXT, "bold", 1))
         card.addView(
-            Ui.textView(this, "关闭来源过滤只影响新事件；变更会立即同步到正在运行的灵动岛。", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
+            Ui.textView(this, "关闭来源过滤只影响新事件；变更会立即同步到系统实时活动通知。", 11f, IslandColors.TEXT_SECONDARY, maxLines = 2),
             lp(MATCH, WRAP, top = 2)
         )
         card.addView(Ui.spacer(this, 5))
@@ -1123,29 +1368,32 @@ class MainActivity : Activity() {
             card,
             R.drawable.ic_music,
             "音乐媒体会话",
-            "展示真实的歌曲、歌手、专辑封面与可用播放控制。",
+            "在应用内读取真实歌曲、歌手、专辑封面与播放状态；媒体通知/Now Bar 仍由播放器负责。",
             appSettings.mediaEnabled,
             showDivider = true
         ) { checked ->
             appSettings.setMediaEnabled(checked)
             notifySettingsChanged()
+            showTab(TAB_HOME, preserveScroll = true)
         }
         addToggleRow(
             card,
             R.drawable.ic_nav,
             "导航信息识别",
-            "从导航通知中提取指令、距离与 ETA；关闭后按普通通知显示。",
+            "从导航通知中提取指令、距离与 ETA；关闭后按普通通知处理，不发布导航实时活动。",
             appSettings.navigationRecognitionEnabled,
             showDivider = true
         ) { checked ->
             appSettings.setNavigationRecognitionEnabled(checked)
             notifySettingsChanged()
+            reconcileLiveNotification()
+            showTab(TAB_HOME, preserveScroll = true)
         }
         addToggleRow(
             card,
             R.drawable.ic_bell,
             "常规通知",
-            "展示订单、导航与音乐之外的应用通知。",
+            "在应用内汇总普通应用通知并保留历史；系统原生通知保持不变，不复制为 Live Update。",
             appSettings.generalNotificationsEnabled,
             showDivider = true
         ) { checked ->
@@ -1156,14 +1404,14 @@ class MainActivity : Activity() {
             card,
             R.drawable.ic_play,
             "媒体播放控制",
-            "只显示播放器声明的可用控制，不会模拟播放状态。",
+            "在“正在播放”卡片中显示播放器声明的可用控制，不会模拟播放状态。",
             appSettings.musicControlsEnabled,
-            showDivider = true
+            showDivider = false
         ) { checked ->
             appSettings.setMusicControlsEnabled(checked)
             notifySettingsChanged()
+            showTab(TAB_HOME, preserveScroll = true)
         }
-        addAutoCollapseRow(card)
         return card
     }
 
@@ -1202,43 +1450,45 @@ class MainActivity : Activity() {
         if (showDivider) card.addView(Ui.divider(this, IslandColors.alpha(IslandColors.TEXT, 0.06f)), lp(MATCH, 1))
     }
 
-    private fun addAutoCollapseRow(card: LinearLayout) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
-        }
-        row.addView(iconBubble(R.drawable.ic_history, IslandColors.PRIMARY, 30), lp(30, 30))
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(Ui.textView(this, "展开自动收起", 13f, IslandColors.TEXT, "medium", 1))
-        column.addView(
-            Ui.textView(this, "点击右侧切换：关闭 / 8 / 12 / 20 / 30 秒；避免遮挡内容。", 10.5f, IslandColors.TEXT_SECONDARY, maxLines = 2),
-            lp(WRAP, WRAP, top = 2)
-        )
-        row.addView(column, lp(0, WRAP, 1f, ms = 10))
-        val options = AUTO_COLLAPSE_OPTIONS.split(',').map { it.toInt() }
-        val valueView = Ui.textView(this, autoCollapseLabel(appSettings.autoCollapseSeconds), 11f, IslandColors.PRIMARY, "medium", 1).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = Ui.ripple(
-                Ui.rounded(IslandColors.alpha(IslandColors.PRIMARY, 0.13f), dp(11).toFloat(), IslandColors.alpha(IslandColors.PRIMARY, 0.25f), dp(1).toFloat()),
-                0x33FFFFFF
-            )
-            contentDescription = "自动收起时长"
-            setOnClickListener {
-                val current = appSettings.autoCollapseSeconds
-                val next = options[(options.indexOf(current).let { if (it < 0) 0 else it } + 1) % options.size]
-                appSettings.setAutoCollapseSeconds(next)
-                text = autoCollapseLabel(next)
-                notifySettingsChanged()
-                showToast(if (next == 0) "已关闭自动收起" else "展开后将在 ${next} 秒自动收起")
+    private fun musicArtwork(event: IslandEvent, sizeDp: Int): View {
+        val art = loadArtwork(event.artworkPath)
+        if (art != null) {
+            return ImageView(this).apply {
+                setImageBitmap(art)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "专辑封面"
+                Ui.clipToRounded(this, dp(sizeDp * 0.26f).toFloat())
             }
         }
-        row.addView(valueView, lp(WRAP, WRAP, ms = 8))
-        card.addView(row, lp(MATCH, WRAP))
+        return AppIcons.avatar(this, event.sourcePackage, event.sourceLabel, sizeDp)
     }
 
-    private fun autoCollapseLabel(seconds: Int): String = if (seconds <= 0) "关闭" else "${seconds}秒"
+    private fun loadArtwork(path: String?): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        artworkCache.get(path)?.let { return it }
+        val bitmap = runCatching { BitmapFactory.decodeFile(path) }.getOrNull() ?: return null
+        artworkCache.put(path, bitmap)
+        return bitmap
+    }
+
+    private fun sendMediaCommand(event: IslandEvent, action: MediaAction) {
+        if (!appSettings.musicControlsEnabled) {
+            showToast("媒体播放控制已关闭")
+            return
+        }
+        val ok = MediaSessionRegistry.dispatch(event.id, action)
+        if (ok) {
+            diagnostics.log("媒体控制：${action.name}（${event.sourcePackage}）")
+            uiHandler.postDelayed({
+                if (currentTab == TAB_HOME && !isFinishing && !isDestroyed) {
+                    showTab(TAB_HOME, preserveScroll = true)
+                }
+            }, 350L)
+        } else {
+            diagnostics.recordError("媒体控制失败：${event.sourcePackage} 未响应 ${action.name}")
+            showToast("播放器未响应，请确认应用仍在播放")
+        }
+    }
 
     private fun buildPrivacyCard(): View {
         val card = surfaceCard(radiusDp = 22, paddingDp = 14)
@@ -1348,13 +1598,6 @@ class MainActivity : Activity() {
         IslandColors.alpha(IslandColors.TEXT, 0.07f),
         dp(16).toFloat(),
         IslandColors.alpha(IslandColors.TEXT, 0.11f),
-        dp(1).toFloat()
-    )
-
-    private fun dangerButtonBackground(): Drawable = Ui.rounded(
-        IslandColors.alpha(IslandColors.DANGER, 0.13f),
-        dp(16).toFloat(),
-        IslandColors.alpha(IslandColors.DANGER, 0.34f),
         dp(1).toFloat()
     )
 
@@ -1676,7 +1919,7 @@ class MainActivity : Activity() {
     private fun buildHistoryPage() {
         addPageHeader(
             "历史记录",
-            "已完成、已关闭、已过期或来源被移除的事件会保留在这里；可恢复到灵动岛或永久删除。"
+            "已完成、已关闭、已过期或来源被移除的事件会保留在这里；可恢复为活动事件或永久删除。"
         )
         val now = System.currentTimeMillis()
         val history = repository.history(now)
@@ -1695,7 +1938,7 @@ class MainActivity : Activity() {
             box.addView(
                 Ui.textView(
                     this,
-                    "在灵动岛中完成或关闭事件，或等事件过期后，就会出现在这里。",
+                    "通过系统通知或应用内操作完成、关闭，或等待事件过期后，就会出现在这里。",
                     11.5f,
                     IslandColors.TEXT_SECONDARY,
                     maxLines = 3
@@ -1833,7 +2076,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("事件详情")
             .setView(scroll)
-            .setPositiveButton("恢复到灵动岛") { _, _ -> restoreEvent(event) }
+            .setPositiveButton("恢复活动") { _, _ -> restoreEvent(event) }
             .setNegativeButton("永久删除") { _, _ -> confirmDeleteEvent(event) }
             .setNeutralButton("关闭", null)
             .show()
@@ -1923,8 +2166,9 @@ class MainActivity : Activity() {
             false
         }
         if (restored) {
-            sendBroadcast(Intent(IslandOverlayService.ACTION_TASKS_CHANGED).setPackage(packageName))
-            showToast("已恢复到灵动岛；请确认悬浮窗正在运行")
+            reconcileLiveNotification(clearDismissal = true)
+            sendBroadcast(Intent(AppActions.EVENTS_CHANGED).setPackage(packageName))
+            showToast("已恢复为活动事件；符合条件时会重新发布实时活动通知")
             showTab(TAB_HISTORY, preserveScroll = true)
         } else {
             showToast("恢复失败，事件可能已被删除")
@@ -1964,7 +2208,7 @@ class MainActivity : Activity() {
     // -- diagnostics page -----------------------------------------------------
 
     private fun buildDiagnosticsPage() {
-        addPageHeader("诊断中心", "检查权限、监听与悬浮窗状态，查看不含通知内容的诊断日志，并复制反馈信息。")
+        addPageHeader("诊断中心", "检查权限、监听与系统通知/实时更新状态，查看不含通知内容的诊断日志，并复制反馈信息。")
         val now = System.currentTimeMillis()
         val permissions = readPermissions()
         val summary = diagnostics.summary()
@@ -1986,24 +2230,45 @@ class MainActivity : Activity() {
             else -> "等待系统连接" to IslandColors.WARNING
         }
         addInfoRow(statusCard, "监听服务", listenerConnection.first, listenerConnection.second, true)
-        val overlayColor = when (OverlayRuntime.state) {
-            OverlayState.RUNNING -> IslandColors.SUCCESS
-            OverlayState.ERROR -> IslandColors.DANGER
-            OverlayState.STARTING -> IslandColors.PRIMARY
-            OverlayState.STOPPED -> IslandColors.TEXT_SECONDARY
-        }
-        addInfoRow(statusCard, "悬浮窗", OverlayRuntime.state.label, overlayColor, true)
         addInfoRow(
             statusCard,
-            "系统通知权限",
-            when {
-                Build.VERSION.SDK_INT < 33 -> "无需授权"
-                permissions.postNotifications -> "已允许"
-                else -> "未允许"
-            },
-            if (Build.VERSION.SDK_INT < 33 || permissions.postNotifications) IslandColors.SUCCESS else IslandColors.TEXT_SECONDARY,
+            "系统通知",
+            if (permissions.postNotifications) "已允许" else "未允许",
+            if (permissions.postNotifications) IslandColors.SUCCESS else IslandColors.WARNING,
             true
         )
+        val liveUpdateValue = when {
+            !permissions.liveUpdatesSupported -> "系统不支持"
+            permissions.promotionAllowed -> "已允许"
+            else -> "未允许"
+        }
+        val liveUpdateColor = when {
+            !permissions.liveUpdatesSupported -> IslandColors.TEXT_TERTIARY
+            permissions.promotionAllowed -> IslandColors.SUCCESS
+            else -> IslandColors.WARNING
+        }
+        addInfoRow(statusCard, "实时更新", liveUpdateValue, liveUpdateColor, true)
+        val runtimeValue = buildString {
+            append(if (!appSettings.liveNotificationsEnabled) "已暂停" else LiveNotificationRuntime.state.label)
+            if (appSettings.liveNotificationsEnabled && LiveNotificationRuntime.state == LiveNotificationState.POSTED) {
+                when {
+                    LiveNotificationRuntime.promoted -> append(" · Live Update")
+                    LiveNotificationRuntime.promotionRequested -> append(" · 已请求 Live Update")
+                    else -> append(" · 标准通知")
+                }
+            }
+        }
+        val runtimeColor = when {
+            !appSettings.liveNotificationsEnabled -> IslandColors.TEXT_SECONDARY
+            LiveNotificationRuntime.state == LiveNotificationState.POSTED -> IslandColors.SUCCESS
+            LiveNotificationRuntime.state == LiveNotificationState.ERROR -> IslandColors.DANGER
+            LiveNotificationRuntime.state == LiveNotificationState.SUPPRESSED -> IslandColors.TEXT_SECONDARY
+            LiveNotificationRuntime.state == LiveNotificationState.NO_NOTIFICATION_PERMISSION ||
+                LiveNotificationRuntime.state == LiveNotificationState.SYSTEM_NOTIFICATIONS_OFF ||
+                LiveNotificationRuntime.state == LiveNotificationState.CHANNEL_BLOCKED -> IslandColors.WARNING
+            else -> IslandColors.TEXT_SECONDARY
+        }
+        addInfoRow(statusCard, "实时活动通知", runtimeValue, runtimeColor, true)
         addInfoRow(
             statusCard,
             "电池优化",
@@ -2023,7 +2288,7 @@ class MainActivity : Activity() {
         addInfoRow(
             statusCard,
             "设备 / 系统",
-            "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "${Build.MANUFACTURER} ${Build.MODEL} · ${androidVersionLabel()}",
             IslandColors.TEXT_SECONDARY,
             false
         )
@@ -2068,24 +2333,28 @@ class MainActivity : Activity() {
         pageHost.addView(actions, lp(MATCH, WRAP, top = 12))
 
         val helpCard = surfaceCard()
-        helpCard.addView(Ui.textView(this, "三星 / One UI 排查", 15.5f, IslandColors.TEXT, "bold", 1))
+        helpCard.addView(Ui.textView(this, "三星 / One UI 9.5 排查", 15.5f, IslandColors.TEXT, "bold", 1))
         helpCard.addView(
-            Ui.textView(this, "如果通知不显示、悬浮窗被系统停止，或在 Android 13+ 无法开启通知访问，请逐项检查：", 11f, IslandColors.TEXT_SECONDARY, maxLines = 3, lineSpacingMultiplier = 1.1f),
+            Ui.textView(this, "如果实时活动没有显示、没有进入状态栏/灵动岛，或在 Android 13+ 无法开启通知访问，请逐项检查：", 11f, IslandColors.TEXT_SECONDARY, maxLines = 3, lineSpacingMultiplier = 1.1f),
             lp(MATCH, WRAP, top = 2)
         )
         val tips = listOf(
-            "One UI 省电：设置 → 应用 → One Island → 电池 → 不受限制，并在最近任务中锁定应用。",
+            "One UI 9.5 的灵动岛基于 Android 的系统通知/实时活动实现。本应用不再绘制悬浮窗，而是发布系统通知并请求 Live Update。",
+            "One UI 省电：设置 → 应用 → One Island → 电池 → 不受限制，并在最近任务中锁定应用，避免通知监听被停止。",
             "通知访问开关为灰色：应用信息 → 右上角 ⋮ → 允许受限设置（侧载 APK 在 Android 13+ 可能被限制）。",
             "Android 16/17 的通知访问详情页新增「实时 / 通知 / 静默」类型过滤，请确保都保持开启，否则对应通知不会到达。",
-            "确认 One Island 的系统通知未被关闭，否则灵动岛常驻通知不会显示。",
-            "授权时若提示「屏幕叠加层」：先关闭灵动岛；或在系统「显示在其他应用上层」中临时关闭 One Island，授权后再开启。",
-            "只在「来源」中启用的应用会被处理；关闭来源不会删除已有事件。",
-            "部分导航/通知使用 RemoteViews 绘制，Android 不会把具体文字暴露给监听服务；此时只展示可读取字段。"
+            "确认 One Island 的系统通知和 Live Updates 已允许（设置 → 通知 → One Island），且实时活动通知渠道未被关闭。",
+            "Live Updates 只适合进行中的活动：One Island 只为订单/外卖/取餐/导航发布；普通聊天与提醒不会成为 Live Update，音乐由系统媒体通知负责。",
+            "如果从通知栏收起了实时活动，相同活动不会自动重发；出现新实时活动，或在应用内点击“重新显示通知”后会恢复。",
+            "只在「来源」中启用的应用会被处理；关闭来源不会删除已有事件。部分导航/通知使用 RemoteViews 绘制，Android 不会暴露具体文字，此时只展示可读取字段。"
         )
         tips.forEachIndexed { index, tip -> addTipRow(helpCard, index + 1, tip, index < tips.lastIndex) }
         addLinkRow(helpCard, "打开应用信息") { SystemPermissions.openAppDetails(this) }
         addLinkRow(helpCard, "打开通知访问设置") { SystemPermissions.openNotificationListenerSettings(this) }
         addLinkRow(helpCard, "打开系统通知设置") { SystemPermissions.openAppNotificationSettings(this) }
+        if (permissions.liveUpdatesSupported) {
+            addLinkRow(helpCard, "打开实时更新（Live Updates）设置") { SystemPermissions.openNotificationPromotionSettings(this) }
+        }
         addLinkRow(helpCard, "打开电池优化设置", showDivider = false) { SystemPermissions.openBatterySettings(this) }
         pageHost.addView(helpCard, lp(MATCH, WRAP, top = 12))
 
@@ -2104,7 +2373,7 @@ class MainActivity : Activity() {
         val logs = diagnostics.recent(120)
         if (logs.isEmpty()) {
             logCard.addView(
-                Ui.textView(this, "暂无诊断日志。监听服务连接、媒体控制与悬浮窗状态变化会记录在这里。", 11.5f, IslandColors.TEXT_TERTIARY, maxLines = 3),
+                Ui.textView(this, "暂无诊断日志。监听服务连接、系统通知发布与媒体控制状态变化会记录在这里。", 11.5f, IslandColors.TEXT_TERTIARY, maxLines = 3),
                 lp(MATCH, WRAP, top = 6)
             )
         } else {
@@ -2204,11 +2473,14 @@ class MainActivity : Activity() {
             appendLine("One Island 诊断信息")
             appendLine("时间: ${TimeFormat.dateTime(System.currentTimeMillis())}")
             appendLine("版本: $versionName")
-            appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+            appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL} / ${androidVersionLabel()}")
             appendLine("通知访问: ${if (SystemPermissions.hasNotificationListenerAccess(this@MainActivity)) "已授权" else "未授权"}")
             appendLine("监听服务: ${if (ListenerRuntime.connected) "已连接" else "未连接"}")
-            appendLine("悬浮窗: ${OverlayRuntime.state.label}${OverlayRuntime.detail?.let { " ($it)" } ?: ""}")
-            appendLine("系统通知权限: ${if (SystemPermissions.hasPostNotifications(this@MainActivity)) "已允许" else "未允许"}")
+            appendLine("系统通知: ${if (SystemPermissions.canPostSystemNotifications(this@MainActivity)) "已允许" else "未允许"}")
+            appendLine("实时更新支持: ${if (SystemPermissions.supportsLiveUpdates()) "是（Android 16.1+/17+）" else "否"}")
+            appendLine("实时更新权限: ${if (SystemPermissions.canPostPromotedNotifications(this@MainActivity)) "已允许" else "未允许"}")
+            appendLine("实时活动通知: ${if (!appSettings.liveNotificationsEnabled) "已暂停" else LiveNotificationRuntime.state.label}" +
+                if (LiveNotificationRuntime.state == LiveNotificationState.POSTED && LiveNotificationRuntime.promotionRequested) "（已请求 Live Update）" else "")
             appendLine("电池优化: ${if (SystemPermissions.isIgnoringBatteryOptimizations(this@MainActivity)) "不受限制" else "可能受限"}")
             appendLine("通知来源: ${if (sourceSettings.allowAll) "全部（单独勾选 ${sourceSettings.enabledPackages().size} 个）" else "已选 ${sourceSettings.enabledPackages().size} 个"}")
             appendLine("已接收/忽略: ${snapshot.acceptedCount}/${snapshot.ignoredCount}")
@@ -2242,6 +2514,14 @@ class MainActivity : Activity() {
     }
 
     // -- small helpers --------------------------------------------------------
+
+    private fun androidVersionLabel(): String {
+        if (Build.VERSION.SDK_INT >= 36) {
+            val minor = Build.getMinorSdkVersion(Build.VERSION.SDK_INT_FULL)
+            return "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}${if (minor > 0) ".$minor" else ""})"
+        }
+        return "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+    }
 
     private fun dp(value: Int): Int = Ui.dp(this, value)
 

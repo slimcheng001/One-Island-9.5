@@ -7,8 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.oneisland.core.AppActions
 import com.oneisland.core.diagnostics.DiagnosticsStore
 import com.oneisland.core.diagnostics.ListenerRuntime
 import com.oneisland.core.events.EventRepository
@@ -17,13 +20,14 @@ import com.oneisland.core.settings.AppSettings
 import com.oneisland.core.tasks.BrandResolver
 import com.oneisland.core.tasks.NotificationSourceSettings
 import com.oneisland.media.MediaSessionMonitor
-import com.oneisland.overlay.IslandOverlayService
 
 /**
  * NotificationListenerService for all enabled sources. Orders, navigation and
  * general notifications become unified events; live media sessions are tracked
  * separately through MediaSessionManager so real track metadata and controls
- * are available without privileged permissions.
+ * are available without privileged permissions. Presentation is notification-first:
+ * eligible live activities are published as a system notification (Live Update on
+ * Android 16 QPR2+/17+); no overlay window or foreground service is used.
  */
 class IslandNotificationListener : NotificationListenerService() {
     private lateinit var repository: EventRepository
@@ -31,6 +35,14 @@ class IslandNotificationListener : NotificationListenerService() {
     private lateinit var sourceSettings: NotificationSourceSettings
     private lateinit var appSettings: AppSettings
     private var mediaMonitor: MediaSessionMonitor? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var batchSync = false
+
+    private val expiryRunnable = Runnable {
+        runCatching { repository.purgeExpired() }
+            .onFailure { diagnostics.recordError("清理过期事件失败：${it.javaClass.simpleName}") }
+        notifyEventsChanged()
+    }
 
     private val settingsChanged = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -44,7 +56,7 @@ class IslandNotificationListener : NotificationListenerService() {
         repository = EventRepository(applicationContext)
         diagnostics = DiagnosticsStore(applicationContext)
         reloadSettings()
-        val filter = IntentFilter(ACTION_SETTINGS_CHANGED)
+        val filter = IntentFilter(AppActions.SETTINGS_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(settingsChanged, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -107,6 +119,7 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         runCatching { mediaMonitor?.stop() }
         runCatching { unregisterReceiver(settingsChanged) }
         ListenerRuntime.connected = false
@@ -126,6 +139,10 @@ class IslandNotificationListener : NotificationListenerService() {
                     if (repository.removeMusicEvents() > 0) notifyEventsChanged()
                 }.onFailure { diagnostics.recordError("清理音乐事件失败：${it.javaClass.simpleName}") }
             }
+            // Settings can enable/disable live notifications or change media controls;
+            // reconcile the system notification with the persisted events immediately.
+            runCatching { EventNotificationPublisher.sync(applicationContext) }
+                .onFailure { diagnostics.recordError("同步系统通知失败：${it.javaClass.simpleName}") }
         }
     }
 
@@ -171,25 +188,33 @@ class IslandNotificationListener : NotificationListenerService() {
             activeNotifications
         } catch (error: Exception) {
             diagnostics.recordError("读取当前通知失败：${error.javaClass.simpleName}")
-            return
-        } ?: return
-        var accepted = 0
-        var ignored = 0
-        val candidates = active.asSequence()
-            .filter { it.packageName != packageName }
-            .filter { sourceSettings.isAllowed(it.packageName) }
-            .filter { it.isOngoing || now - it.postTime <= SYNC_MAX_AGE_MS }
-            .sortedByDescending { it.postTime }
-            .take(SYNC_MAX_COUNT)
-            .toList()
-        candidates.forEach { sbn ->
-            when (processNotification(sbn, now, logAccepted = false)) {
-                ProcessOutcome.ACCEPTED -> accepted++
-                ProcessOutcome.IGNORED -> ignored++
-                else -> Unit
-            }
+            null
         }
-        diagnostics.log("同步现有通知：接收 $accepted 条，忽略 $ignored 条")
+        if (active != null) {
+            var accepted = 0
+            var ignored = 0
+            val candidates = active.asSequence()
+                .filter { it.packageName != packageName }
+                .filter { sourceSettings.isAllowed(it.packageName) }
+                .filter { it.isOngoing || now - it.postTime <= SYNC_MAX_AGE_MS }
+                .sortedByDescending { it.postTime }
+                .take(SYNC_MAX_COUNT)
+                .toList()
+            batchSync = true
+            try {
+                candidates.forEach { sbn ->
+                    when (processNotification(sbn, now, logAccepted = false)) {
+                        ProcessOutcome.ACCEPTED -> accepted++
+                        ProcessOutcome.IGNORED -> ignored++
+                        else -> Unit
+                    }
+                }
+            } finally {
+                batchSync = false
+            }
+            diagnostics.log("同步现有通知：接收 $accepted 条，忽略 $ignored 条")
+        }
+        notifyEventsChanged()
     }
 
     private fun processNotification(
@@ -214,7 +239,7 @@ class IslandNotificationListener : NotificationListenerService() {
             if (logAccepted) {
                 diagnostics.log("接收${parsed.type?.label ?: "事件"}：${sbn.packageName}")
             }
-            notifyEventsChanged()
+            if (!batchSync) notifyEventsChanged()
             ProcessOutcome.ACCEPTED
         } catch (error: Exception) {
             diagnostics.recordError("保存通知事件失败：${error.javaClass.simpleName}")
@@ -227,20 +252,33 @@ class IslandNotificationListener : NotificationListenerService() {
     }.getOrElse { BrandResolver.resolve(packageName).label }
 
     private fun notifyEventsChanged() {
-        sendBroadcast(Intent(IslandOverlayService.ACTION_TASKS_CHANGED).setPackage(packageName))
+        runCatching { EventNotificationPublisher.sync(applicationContext) }
+            .onFailure { diagnostics.recordError("同步系统通知失败：${it.javaClass.simpleName}") }
+        scheduleExpiryRefresh()
+        sendBroadcast(Intent(AppActions.EVENTS_CHANGED).setPackage(packageName))
+    }
+
+    private fun scheduleExpiryRefresh() {
+        mainHandler.removeCallbacks(expiryRunnable)
+        val now = System.currentTimeMillis()
+        val nextExpiry = runCatching { repository.active(now) }.getOrNull()
+            ?.mapNotNull { it.expiresAtMillis }
+            ?.filter { it > now }
+            ?.minOrNull()
+            ?: return
+        val delay = (nextExpiry - now + 250L).coerceIn(250L, MAX_EXPIRY_DELAY_MS)
+        mainHandler.postDelayed(expiryRunnable, delay)
     }
 
     private fun notifyListenerState() {
-        sendBroadcast(Intent(ACTION_LISTENER_STATE_CHANGED).setPackage(packageName))
+        sendBroadcast(Intent(AppActions.LISTENER_STATE_CHANGED).setPackage(packageName))
     }
 
     private enum class ProcessOutcome { ACCEPTED, IGNORED, SKIPPED, FAILED }
 
     companion object {
-        const val ACTION_SETTINGS_CHANGED = "com.oneisland.action.SETTINGS_CHANGED"
-        const val ACTION_LISTENER_STATE_CHANGED = "com.oneisland.action.LISTENER_STATE_CHANGED"
-
         private const val SYNC_MAX_COUNT = 30
         private const val SYNC_MAX_AGE_MS = 30 * 60_000L
+        private const val MAX_EXPIRY_DELAY_MS = 12 * 60 * 60_000L
     }
 }

@@ -38,7 +38,7 @@ import com.oneisland.notifications.IslandNotificationListener
  *    NONE/STOPPED/ERROR. A draft is handed to `onDraft` only when the session is
  *    new or its real content changed (title, artist, album, playback status,
  *    advertised actions, artwork path, source label, identity); a position-only
- *    playback-state tick is a no-op and causes no repository write or overlay
+ *    playback-state tick is a no-op and causes no repository write or UI
  *    rebuild. After the drafts, `onActiveSessionIds` always receives the ids of
  *    all visible sessions (including ones the user dismissed: the monitor does
  *    not own event lifecycle) so the repository can drop music events whose
