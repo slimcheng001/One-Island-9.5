@@ -18,7 +18,7 @@ object NotificationTaskParser {
 
     fun parse(title: String, text: String, bigText: String): Parsed? {
         val details = listOf(title, text, bigText)
-            .filter { it.isNotBlank() }.distinct().joinToString("\\n")
+            .filter { it.isNotBlank() }.distinct().joinToString("\n")
         if (details.isBlank()) return null
         val normalized = details.lowercase()
         val progress = when {
