@@ -175,6 +175,7 @@ GitHub Actions 工作流 [`.github/workflows/android-build.yml`](.github/workflo
 - push `v*` tag：创建 GitHub Release 并上传 APK；
 - 所有 Actions：<https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml>。
 - **CI 已验证通过**：`9d5f726` 的 [Android Build & Tests run #55](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50457821068) 成功——在 Ubuntu Runner 上安装 Android 36.1 平台、执行 162 个单元测试、Android Lint、assembleDebug，并上传 `One-Island-9.5-debug-apk` 与 `One-Island-9.5-test-and-lint-reports`。
+- **v1.1.0 Release 已验证**：tag `v1.1.0` 的 [run #57](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50458467596) 成功；[Release v1.1.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.1.0) 已创建（pre-release），资产 `One-Island-9.5-v1.1.0-debug.apk` 已上传，大小 1,119,007 字节，状态 uploaded。
 
 ## 验证等级与证据
 - **本地构建/单元测试/Lint**：通过（162 tests；0 lint errors）。
