@@ -16,14 +16,14 @@ Display real third-party notification and order/task information in a compact fl
 - Task persistence and update merging
 - Basic brand/source labeling for supported apps
 - Floating island overlay, expandable active-task list, and per-task complete/dismiss actions
-- Parser regression tests and GitHub Actions build/test pipeline
+- In-app task history list with restore and permanent delete actions\n- Home-screen notification/overlay permission status and task counts\n- Parser regression tests and GitHub Actions build/test pipeline
 
 ## Build status
-Latest main commit: `62c6fc9b4867a0a014b51c906d64429e15674456`
+Latest main commit: `917277678543da1f5ebad1cdba5128ab769df912`
 
 GitHub Actions completed successfully: unit tests passed, debug APK assembled, and APK/test reports uploaded as workflow artifacts.
 
-- [Latest successful build and APK artifact](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50434269551)
+- [Latest successful v0.3.8 build and APK artifact](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50437805575)
 - [All build runs](https://github.com/slimcheng001/One-Island-9.5/actions)
 
 The current APK is a **debug development preview**, not a signed production release. Workflow artifacts expire after a limited retention period; use the latest successful Actions run to download.
