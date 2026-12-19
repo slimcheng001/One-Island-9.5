@@ -20,7 +20,7 @@ object NotificationTaskParser {
         val details = listOf(title, text, bigText)
             .filter { it.isNotBlank() }.distinct().joinToString("\n")
         if (details.isBlank()) return null
-        val normalized = details.lowercase()
+        val normalized = details.lowercase()\n        val pickupCode = pickupCodePattern.find(details)?.groupValues?.getOrNull(1)\n        val orderSignals = listOf("订单", "取餐", "外卖", "配送", "order", "pickup", "delivery", "restaurant")\n        if (pickupCode == null && orderSignals.none(normalized::contains)) return null
         // Terminal states must win over intermediate phrases in the same notification.
         val progress = when {
             listOf("已取消", "取消订单", "cancelled", "canceled", "订单取消").any(normalized::contains) -> OrderProgress.CANCELLED
@@ -33,6 +33,6 @@ object NotificationTaskParser {
             else -> OrderProgress.UNKNOWN
         }
         return Parsed(title.ifBlank { "Order" }, details,
-            progress, pickupCodePattern.find(details)?.groupValues?.getOrNull(1))
+            progress, pickupCode)
     }
 }
