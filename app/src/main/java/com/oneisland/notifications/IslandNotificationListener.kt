@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.oneisland.core.tasks.OrderProgress
 import com.oneisland.core.tasks.TaskRepository
+import com.oneisland.core.tasks.NotificationSourceSettings
 import com.oneisland.core.tasks.TaskUpdate
 import com.oneisland.overlay.IslandOverlayService
 import android.content.Intent
@@ -20,6 +21,8 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
+        val sourceSettings = NotificationSourceSettings(applicationContext)
+        if (!sourceSettings.isEnabled(sbn.packageName)) return
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
