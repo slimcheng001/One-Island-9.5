@@ -161,7 +161,8 @@ GitHub Actions 工作流 [`.github/workflows/android-build.yml`](.github/workflo
 - 上传 `One-Island-9.5-debug-apk` 和测试/Lint 报告；
 - push `v*` tag：额外创建/更新 GitHub Release 并上传 APK。
 - 所有 Actions：<https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml>
-- **CI 已验证通过**：`ed539d0` 的 [Android Build & Tests run #51](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448056431) 中，单元测试、Android Lint、assembleDebug、APK/test/lint artifact 上传全部成功；Artifacts 为 `One-Island-9.5-debug-apk` 与 `One-Island-9.5-test-and-lint-reports`。发布步骤在 tag 运行时执行。
+- **CI 已验证通过**：`ed539d0` 的 [Android Build & Tests run #51](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448056431) 中，单元测试、Android Lint、assembleDebug、APK/test/lint artifact 上传全部成功；Artifacts 为 `One-Island-9.5-debug-apk` 与 `One-Island-9.5-test-and-lint-reports`。
+- **v1.0.0 Release 已验证通过**：tag `v1.0.0` 的 [run #53](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448365850) 成功；GitHub API 确认 [Release v1.0.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.0.0) 已创建（pre-release）并上传资产 `One-Island-9.5-v1.0.0-debug.apk`（1,081,298 字节，状态 uploaded）。
 
 ## 验证等级与证据
 - **本地构建/单元测试/Lint**：通过（147 tests；0 lint errors）。
