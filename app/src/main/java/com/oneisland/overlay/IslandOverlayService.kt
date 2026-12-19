@@ -32,7 +32,7 @@ class IslandOverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val filter = android.content.IntentFilter(ACTION_TASKS_CHANGED)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(taskChanged, filter, RECEIVER_NOT_EXPORTED) else @Suppress("DEPRECATION") registerReceiver(taskChanged, filter)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(taskChanged, filter, RECEIVER_NOT_EXPORTED) else { @Suppress("DEPRECATION") registerReceiver(taskChanged, filter) }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 14, 18, 14)
