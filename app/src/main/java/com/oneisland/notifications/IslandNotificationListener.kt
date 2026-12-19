@@ -4,7 +4,6 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import com.oneisland.core.tasks.OrderProgress
 import com.oneisland.core.tasks.TaskRepository
 import com.oneisland.core.tasks.NotificationSourceSettings
 import com.oneisland.core.tasks.TaskUpdate
@@ -27,17 +26,14 @@ class IslandNotificationListener : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val content = listOf(title, text, bigText).filter { it.isNotBlank() }.distinct().joinToString("\n")
-        if (content.isBlank()) return
-
-        val code = PICKUP_CODE.find(content)?.groupValues?.getOrNull(1)
+        val parsed = NotificationTaskParser.parse(title, text, bigText) ?: return
         val update = TaskUpdate(
             sourcePackage = sbn.packageName,
             providerOrderId = "notif-${sbn.key}",
-            title = title.ifBlank { sbn.packageName },
-            details = content,
-            progress = inferProgress(content),
-            pickupCode = code,
+            title = parsed.title.ifBlank { sbn.packageName },
+            details = parsed.details,
+            progress = parsed.progress,
+            pickupCode = parsed.pickupCode,
             receivedAtMillis = sbn.postTime
         )
         runCatching {
