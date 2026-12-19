@@ -32,7 +32,7 @@ class MainActivity : Activity() {
             setPadding(36, 36, 36, 36)
         }
         layout.addView(TextView(this).apply {
-            text = "One Island 9.5\\n版本 0.3.7 · 开发预览"
+            text = "One Island 9.5\\n版本 ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "开发版"} · 开发预览"
             textSize = 24f
         })
         summary = TextView(this).apply { textSize = 16f; setPadding(0, 20, 0, 20) }
@@ -158,7 +158,7 @@ class MainActivity : Activity() {
             sourceList.addView(CheckBox(this).apply {
                 text = "$label\\n$sourcePackage"
                 isChecked = sourceSettings.isEnabled(sourcePackage)
-                setOnCheckedChangeListener { _, checked -> sourceSettings.setEnabled(sourcePackage, checked) }
+                setOnCheckedChangeListener { _, checked -> sourceSettings.setEnabled(sourcePackage, checked); refreshSummary() }
                 textSize = 14f
                 setPadding(0, 8, 0, 8)
             })
