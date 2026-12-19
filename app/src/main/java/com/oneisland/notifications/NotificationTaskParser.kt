@@ -12,12 +12,12 @@ object NotificationTaskParser {
     )
 
     private val pickupCodePattern = Regex(
-        "(?:取餐码|pickup\\s*(?:code|number)|order\\s*code)\\s*[:：#]?\\s*([A-Za-z0-9-]{3,12})",
+        "(?:取餐码|取餐号|取货码|提货码|pickup\\s*(?:code|number|pin)|collection\\s*code|order\\s*code)\\s*[:：#]?\\s*([A-Za-z0-9-]{3,12})",
         RegexOption.IGNORE_CASE
     )
 
     private val orderSignals = listOf(
-        "订单", "取餐", "外卖", "配送", "order", "pickup", "delivery", "restaurant"
+        "订单", "取餐", "取货", "提货", "外卖", "配送", "order", "pickup", "delivery", "restaurant", "food is ready", "meal is ready"
     )
 
     fun parse(title: String, text: String, bigText: String): Parsed? {
@@ -36,7 +36,7 @@ object NotificationTaskParser {
             listOf("已取消", "取消订单", "cancelled", "canceled", "订单取消").any(normalized::contains) -> OrderProgress.CANCELLED
             listOf("已取餐", "已领取", "picked up", "collected").any(normalized::contains) -> OrderProgress.PICKED_UP
             listOf("已送达", "配送完成", "delivered").any(normalized::contains) -> OrderProgress.DELIVERED
-            listOf("可取餐", "请取餐", "取餐准备好了", "ready for pickup", "ready to collect").any(normalized::contains) -> OrderProgress.READY_FOR_PICKUP
+            listOf("可取餐", "请取餐", "取餐准备好了", "ready for pickup", "ready to collect", "food is ready", "meal is ready").any(normalized::contains) -> OrderProgress.READY_FOR_PICKUP
             listOf("制作中", "正在准备", "正在制作", "preparing", "in progress").any(normalized::contains) -> OrderProgress.PREPARING
             listOf("已确认", "订单已接受", "confirmed", "accepted").any(normalized::contains) -> OrderProgress.CONFIRMED
             listOf("已下单", "下单成功", "order placed").any(normalized::contains) -> OrderProgress.PLACED
