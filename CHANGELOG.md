@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.1.0 — 2026-12-19
+
+### Presentation pivot: system notifications / Live Updates instead of a persistent overlay
+- Removed the overlay package (`IslandOverlayService`, `OverlayRuntime`), `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, overlay launch/stop UI, header overlay spacing, collapse/expand logic and auto-collapse preferences.
+- Added a single ongoing system live-activity notification for active order, pickup, delivery and navigation events (`BigTextStyle`, priority-sorted, up to 6 lines, real content only).
+- Added Android Live Updates support on API 36.1+/37+: `POST_PROMOTED_NOTIFICATIONS`, `canPostPromotedNotifications()`, `setRequestPromotedOngoing(true)`, `setShortCriticalText`, `setOngoing`, structural validation (`hasPromotableCharacteristics`) and promotion observation (`FLAG_PROMOTED_ONGOING`). Falls back to a standard ongoing notification when unavailable/not allowed.
+- Added notification actions: complete/end, dismiss and open source app (when it has a launch intent); actions update the event repository and switch/remove the notification without opening the app.
+- Added dismissal handling: swiping the notification records the activity ids and avoids automatic re-posting while the same activities remain; new activities or the in-app “重新显示通知” action restore it.
+- Notification channel, permission, disabled-notification, disabled-channel, structural promotion and failure states are surfaced in Home and Diagnostics.
+- General chats/alerts are not duplicated as Live Updates; they remain native system notifications and stay available in the in-app feed/history. Music remains owned by the player's media notification/Now Bar; One Island no longer posts a music live update.
+- Added an in-app “Now Playing” card with real MediaSession artwork, metadata and only advertised controls; removed overlay-only media controls.
+- Fixed delivery semantics so “courier picked up, delivering” (`PICKED_UP` for `DELIVERY`) remains an active delivery: eligible for the live notification, not closed when the source notification is removed, with in-progress TTL/priority. Delivered/cancelled remain terminal.
+- New permissions model: only `POST_NOTIFICATIONS` and `POST_PROMOTED_NOTIFICATIONS`; no overlay/foreground-service/network permissions.
+- Updated onboarding: notification access, system notifications (runtime), Live Updates (Android 16.1+/17+), battery; no overlay permission.
+- Diagnostics and One UI 9.5 troubleshooting updated; internal actions moved to `core/AppActions.kt`.
+- Removed legacy overlay screenshots; added API 35 notification-first screenshots.
+
+### Toolchain
+- Gradle 8.14.3, AGP 8.13.2, Kotlin 2.2.21, compileSdk 36.1 (minor API 1), targetSdk 36, build-tools 36.0.0; CI uses `platforms;android-36.1`.
+- 162 JVM unit tests (12 classes), including new `LiveActivityNotificationComposerTest` and `DeliveryTrackingPolicyTest`.
+
+### Verification
+- Local tests/Lint/build passed; 162 tests, 0 lint errors (26 warnings).
+- Android 15 (API 35) emulator: UI, standard system notification, real action tap, swipe dismissal/resuppression, reshow, history, sources, diagnostics, real MediaSession controls verified.
+- Android 17 (API 37.2) AOSP ATD: `dumpsys notification` confirmed `PROMOTED_ONGOING`; completion action updated the notification; no SystemUI so the visual island/status chip was not observable.
+- Still not verified on Samsung SM-S9480 / One UI 9.5 hardware or real KFC/McDonald's/Meituan/Spotify data. Host Google APIs API 36.1+/37.2 emulator images crashed in SurfaceFlinger RegionSampling (`hasReadColorBufferDma`) on this machine.
+
 ## v1.0.0 — 2026-12-19
 
 ### Architecture and data

@@ -3,194 +3,211 @@
 [![Android Build & Tests](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml/badge.svg?branch=main)](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml)
 [![Release](https://img.shields.io/github/v/release/slimcheng001/One-Island-9.5?include_prereleases&label=release)](https://github.com/slimcheng001/One-Island-9.5/releases)
 
-面向 **Samsung SM-S9480 / Android 17 / One UI 9** 的灵动岛通知助手：把真实通知、外卖订单与取餐码、媒体会话、导航提示统一成可交互的活动事件，显示在顶部紧凑灵动岛和可展开卡片中。
+面向 **Samsung SM-S9480 / Android 17 / One UI 9.5** 的通知助手：通过**系统通知 + Android Live Updates**呈现进行中的外卖、取餐、配送与导航，不再在本机绘制常驻悬浮窗。普通聊天通知和音乐由 Android 原生通知/媒体控制负责，One Island 在应用内汇总、提供历史与控制。
 
-> 当前版本 **v1.0.0**（versionCode 100）是 **debug 签名开发构建**。已在 **Android 15 (API 35) 模拟器**上完成交互与数据链路验证，**尚未在 Samsung SM-S9480 真机 / Android 17 / One UI 9 上验证**。请以 [验证报告](docs/v1.0.0-verification.md) 为准。
+> 当前版本 **v1.1.0**（versionCode 110，debug 签名开发构建）。已在 **Android 15 (API 35) 模拟器**完成界面、标准系统通知、操作按钮、滑动移除、恢复、媒体控制验证；在 **Android 17 (API 37.2) AOSP ATD 模拟器**验证了 Android Live Update 提升标志 `PROMOTED_ONGOING`。**尚未在 Samsung SM-S9480 / One UI 9.5 真机上验证**。详见 [v1.1.0 验证报告](docs/v1.1.0-verification.md)。
+
+## 为什么改为通知方式
+
+公开报道显示，One UI 9.5 的“灵动岛”是把 Android 已有的**进行中通知、媒体播放、计时器**等系统功能合并到顶部区域，而不是开放一个第三方悬浮窗接口（例如 [9to5Google 对 One UI 9.5 灵动岛的实际演示报道](https://9to5google.com/2026/12/08/samsungs-dynamic-island-clone-gets-a-hands-on-leak-video/)）。Android 官方面向 App 的公开入口是 **Live Updates**：
+
+- [Android Live Updates 官方文档](https://developer.android.com/develop/ui/views/notifications/live-update)
+- API 级别：Android 16 QPR2（API 36.1）起，Android 17（API 37+）继续支持；base API 36 尚不包含这些方法。
+- 要求：`POST_PROMOTED_NOTIFICATIONS` 普通权限、`setRequestPromotedOngoing(true)`、`setOngoing(true)`、`contentTitle`、无自定义 `RemoteViews`、非组摘要、非 `IMPORTANCE_MIN` 渠道；可用 `setShortCriticalText` 提供状态栏胶囊短文本。
+- 适用场景：进行中的导航、配送/取餐跟踪等；Android 明确不建议用于聊天、广告、快捷入口。
+
+因此 v1.1.0 **移除了悬浮窗与前台悬浮服务**，改为：
+
+1. `NotificationListenerService` 读取真实来源通知并生成统一事件；
+2. 对**进行中的订单/外卖/取餐/导航**发布**一条**系统实时活动通知（`BigTextStyle`，按优先级取顶部事件，状态栏短文本显示取餐码/ETA/状态）；
+3. 在 Android 16.1+/17+ 请求提升为 **Live Update**；系统未允许或设备不支持时，自动退化为普通常驻通知；
+4. 普通聊天通知和音乐不复制成 Live Update：前者保留系统原生通知，后者由播放器自己的媒体通知/系统媒体控制负责，One Island 只在应用内汇总。
+
+> One UI 9.5 尚未提供公开的第三方“画到灵动岛里”的接口；本实现严格使用 Android 公共 API，并通过标准系统通知/Live Update 让 One UI 9.5 有机会将其显示为灵动岛/Now Bar 活动。**这不等于已在 One UI 9.5 真机上验证**。
 
 ## 截图
 
-以下截图来自 API 35 模拟器验证：通知由 `adb shell cmd notification post` 真实注入 Android 通知系统，媒体信息来自测试用 `MediaSession` fixture（非 Spotify/YouTube Music 真机数据）。详见验证报告。
+以下截图来自 **Android 15 (API 35) 模拟器**：该版本没有 Live Updates API，因此实时活动以**标准系统通知**展示。测试通知由 adb 注入，媒体来自测试用 `MediaSession` fixture，不是 KFC/美团/Spotify 的真实线上数据。
 
-| 主界面 · 权限引导 | 多事件灵动岛 | 音乐与播放控制 |
+| 概览 · 活动事件 | 概览 · 权限引导 | 系统通知（含操作） |
 | --- | --- | --- |
-| ![home](docs/screenshots/home-permissions.png) | ![overlay](docs/screenshots/overlay-expanded.png) | ![music](docs/screenshots/music-controls.png) |
+| ![home](docs/screenshots/home.png) | ![home setup](docs/screenshots/home-setup.png) | ![notification](docs/screenshots/notification-shade.png) |
 
-| 通知来源 | 历史记录 | 诊断中心 |
+| 正在播放 · 真实 MediaSession | 通知来源 | 历史记录 |
 | --- | --- | --- |
-| ![sources](docs/screenshots/sources.png) | ![history](docs/screenshots/history.png) | ![diagnostics](docs/screenshots/diagnostics.png) |
+| ![now playing](docs/screenshots/now-playing.png) | ![sources](docs/screenshots/sources.png) | ![history](docs/screenshots/history.png) |
+
+诊断中心：
+
+![diagnostics](docs/screenshots/diagnostics.png)
 
 ## 功能
 
-### 1. 真实通知与权限
-- `NotificationListenerService` 监听用户授权来源的通知，支持标题、正文、BigText、SubText、SummaryText、InfoText、Ticker、文本行，并自动折叠重复/重叠字段。
-- 独立实时检查：通知访问、悬浮窗、系统通知权限、电池优化、监听服务连接和悬浮窗运行状态。从系统设置返回后立即刷新并给出下一步提示。
-- 完整引导：通知访问设置、悬浮窗设置、Android 13+ 运行时 `POST_NOTIFICATIONS` 授权、应用通知设置、电池优化设置。Android 13+ 侧载安装若通知访问开关为灰色，应用内排查清单会提示“允许受限设置”。
-- 悬浮窗使用 `TYPE_APPLICATION_OVERLAY` + 前台服务 `specialUse`，`startForeground`、`addView`、`updateViewLayout`、`removeView` 均有异常捕获与持久化诊断。运行中检测到权限被撤销会立即停止并显示错误。
-- 常驻通知提供“停止灵动岛”操作，点击通知可回到控制中心。
-- 启动、停止、重复启动均幂等；Android 15+ 仅从可见 Activity/用户操作启动前台服务，后台启动失败会被捕获并显示。
+### 1. 系统实时活动通知（Live Updates）
+- 不再申请 `SYSTEM_ALERT_WINDOW`、不再使用前台服务/悬浮窗；应用只申请 `POST_NOTIFICATIONS` 与 `POST_PROMOTED_NOTIFICATIONS`。安装后不会在其他 App 上显示常驻窗口。
+- 对当前活动事件中**可提升**的类型发布一条系统通知：
+  - `NAVIGATION`：进行中的导航；
+  - `ORDER` / `PICKUP` / `DELIVERY`：未到终态（未取餐/未送达/未取消）的订单与配送；**外卖“骑手已取餐、正在配送中”仍视为进行中**，不会提前结束。
+- 优先展示导航；其次取餐/订单/外卖（按 `EventPolicy` 优先级与更新时间排序）。
+- 标题含真实来源名称与状态（如“肯德基 · 可取餐”）；正文与大文本列出所有活动（最多 6 条，超出提示“另有 N 项”）；状态栏短文本：取餐码、导航 ETA/距离或状态。
+- 支持的操作：
+  - 通知内容点击 → 打开 One Island 控制中心；
+  - 动作按钮 **完成/结束** → 将顶部事件标记完成并自动切换下一条实时活动；
+  - 动作按钮 **关闭** → 将顶部事件关闭并自动切换；
+  - 来源 App 有启动入口时提供 **打开** 按钮。
+- 通知持续到最后一个实时活动结束/过期（按最晚过期时间设置 `setTimeoutAfter`，并在事件变化时更新）。
+- 用户从通知栏**滑动移除**后，相同活动不会自动重发；出现新的实时活动，或在应用内按“重新显示通知”后恢复。应用内可看到“已从通知栏收起”的状态。
+- Android 16.1+/17+ 的 Live Update 提升：
+  - 检查 `NotificationManager.canPostPromotedNotifications()`；
+  - 在用户允许时设置 `setRequestPromotedOngoing(true)`、`setShortCriticalText(...)`、`setOngoing(true)`、`contentTitle`、`BigTextStyle`，不使用自定义视图；
+  - 发布后读取 `FLAG_PROMOTED_ONGOING` 记录是否被系统提升；`hasPromotableCharacteristics()` 用于结构检查；
+  - 解析失败、渠道被关闭、系统通知关闭、通知权限未开启等状态都有可见 UI 与诊断；通知渠道被系统关闭时提供直达设置按钮。
+- 待确认/不支持 Live Updates 的设备（Android 15 及以下、base Android 16）会以普通系统通知显示，不会崩溃或伪造提升状态。
 
-### 2. 外卖 / 订单 / 取餐码
-- 统一解析订单状态：已下单、已确认/商家接单、制作/配餐中、可取餐、已取餐、已送达、已取消；状态只前进不回滚，延迟通知不会覆盖新状态。
-- 取餐码只从明确标签提取：`取餐码 / 取餐号 / 取餐编号 / 取货码 / 提货码 / pickup code / collection code` 等；要求包含数字且长度 3–8，拒绝“取餐码将在备好后发送”等无实际码的文本，也拒绝订单号、总价、长数字串误识别。
-- 已覆盖并测试的中文真实措辞（来自公开资料/开源测试语料）：`您的餐已配好，请取餐。`、`配餐中`、`已出餐`、`请到吧台取餐`、`骑手已取餐，正在配送中`、`已送达`、`已核销`、`请准备取餐` 等。
-- 已知品牌/来源：KFC 中国（`com.yek.android.kfc.activitys`）、麦当劳中国（`com.mcdonalds.gma.cn`）、KFC 其他地区、麦当劳其他地区、美团（`com.sankuai.meituan` / `.takeoutnew`）、饿了么（`me.ele`）、瑞幸（按标签/包名识别）、Uber Eats、DoorDash、foodpanda、星巴克。
-- 来源包名与名称均做宽松识别；KFC/McDonald's 等品牌只用于来源归属和分类，**不会生成源通知里没有的订单号或取餐码**。
-- 取餐码在灵动岛卡片中以独立高亮码框显示；通知被用户清除后，未完成订单/取餐码仍保留到过期或用户关闭；已取餐/已送达订单在通知移除时进入“已完成”历史。
+### 2. 权限与首次配置
+- 概览提供清晰的检查清单：
+  1. **通知访问**（读取来源通知，必需）；
+  2. **系统通知权限**（发布实时活动通知，必需；Android 13+ 运行时授权，包含应用级通知开关检查）；
+  3. **实时更新（Live Updates）**（Android 16.1+/17+ 建议/按需允许；打开系统对应的实时更新设置）；
+  4. **后台运行**（可选；One UI 电池不受限制、最近任务锁定）。
+- 系统通知权限按钮会触发 Android 13+ 运行时授权；被拒绝后再次操作会进入应用通知设置。系统拒绝、权限撤销、通知渠道关闭都有诊断与错误说明。
+- 不再要求/引导悬浮窗权限；旧版 v1.0 已授予的悬浮窗权限可在系统设置中撤销，v1.1.0 不会使用。
 
-### 3. 真实音乐信息与控制
-- 通过已授权的 `NotificationListenerService` 调用 `MediaSessionManager.getActiveSessions(listenerComponent)`，**不申请 `MEDIA_CONTENT_CONTROL`**。
-- 读取真实 `MediaMetadata`：歌曲名、歌手（ARTIST → ALBUM_ARTIST → DISPLAY_SUBTITLE）、专辑、真实封面（ART → ALBUM_ART → DISPLAY_ICON）。封面缩放到 ≤256 px，按内容哈希缓存到应用私有目录，最多保留约 80 张。
-- 读取真实 `PlaybackState`：播放中、已暂停、缓冲中、连接中（显示为未知）、停止/错误时移除卡片。
-- 播放/暂停/上一首/下一首**只在控制器通过 `PlaybackState.actions` 声明对应能力时显示**；点击后通过 `MediaController.TransportControls` 发送，并用真实回调更新界面。
-- 同曲目位置刷新（无信息变化）不会重复写入/广播/重建卡片；降级到无封面时保留旧封面仅限同一曲目，切歌会清除旧封面。
-- 媒体会话来源同样遵循“通知来源”选择；音乐开关关闭会移除当前音乐卡片并停止监控。
-- 已修复“暂停超过 30 分钟自动过期后恢复播放”场景：过期属于自动生命周期，新更新会重新激活；用户主动关闭/完成的卡片不会被重新打开。
+### 3. 外卖 / 订单 / 取餐码
+- 统一解析订单状态：已下单、商家接单、制作中、可取餐、已取餐、已送达、已取消；状态只前进不回滚，延迟通知不会覆盖新状态。
+- 取餐码只从明确标签提取（`取餐码/取餐号/取餐编号/取货码/提货码/pickup code/collection code` 等），要求含数字且长度 3–8；拒绝“取餐码将在备好后发送”等无实际码文本，避免订单号、总价、长数字串误报。
+- 真实品牌/包名：KFC 中国 `com.yek.android.kfc.activitys`、麦当劳中国 `com.mcdonalds.gma.cn`、美团 `com.sankuai.meituan` / `.takeoutnew`、饿了么 `me.ele`、瑞幸、KFC 其他地区、麦当劳其他地区、Uber Eats、DoorDash、foodpanda、星巴克等。
+- 取餐码在通知短文本、通知大文本、应用内事件和详情中展示；不会推测或生成来源中没有的取餐码。
+- 来源通知被清除时：普通通知与导航进入历史；未完成订单/取餐码保留；已取餐/已送达订单进入已完成历史；配送中的“已取餐”继续保留。
 
-### 4. 导航
-- 已知导航来源：Google Maps、高德地图、百度地图、腾讯地图、Waze、HERE WeGo 等；其他包只要有明确转向指令也可识别。
-- 解析来源实际提供的字段：路线指令、距离、ETA、目的地。支持 Google Maps 的可见 extras 结构（`android.title = 距离`、`android.text = 道路/指令`、`android.subText = "13 min · 4.6 mi · 11:55 ETA"`），非断行空格已归一化。
-- 只显示真实文本；未解析到的字段留空，不用猜测填充。若通知只包含通用标题/正文，卡片仍诚实展示原文。
-- 导航关闭后不丢弃通知，而是回退为普通通知。
-- 不承诺所有导航 App 的逐向导航：大量导航内容绘制在 RemoteViews 中，`NotificationListenerService` 无法读取；AMap/Baidu 实机通知格式尚未验证。
+### 4. 音乐
+- 读取真实 `MediaSession`（`MediaSessionManager.getActiveSessions(listenerComponent)`，不需要 `MEDIA_CONTENT_CONTROL`）：歌曲、歌手、专辑、真实封面、播放状态。
+- **系统媒体通知/Now Bar 由播放器自己提供**；One Island 不重复发布音乐 Live Update，避免与系统媒体控制竞争。
+- 应用内新增“正在播放”卡片，展示真实封面、元数据与可用控制（上一首/播放/暂停/下一首）；只有播放器通过 `PlaybackState.actions` 声明的动作才显示。操作通过真实 `MediaController.TransportControls` 发送。
+- 保留封面缩放/缓存、来源过滤、位置刷新去重、会话释放清理与暂停过期后恢复等既有逻辑。
 
-### 5. 多事件、去重、优先级、过期与历史
-- 活动事件同屏展示，紧凑岛显示最高优先级事件 + 数量徽标；展开卡片最多 6 项，超出会提示其余数量。
-- 优先级：导航 > 取消/可取餐订单 > 音乐播放 > 普通进行中订单 > 暂停音乐 > 普通通知。同级按最近更新排序。
-- 去重/合并：稳定身份（订单号、通知 key、媒体会话）、同通知 key 更新、同一通知先普通后订单可升级、通用通知短窗口相同文本去重；冲突的订单号不会错误合并。通知更新保持用户已完成/已关闭生命周期。
-- 过期时间：导航 45 分钟、普通通知 2 小时、订单默认 6 小时/可取餐 12 小时、音乐播放 12 小时/暂停 30 分钟；到期自动进入历史并在下次刷新时更新界面。
-- 历史记录保留最多 250 条已结束/过期/移除事件，支持恢复与永久删除、清空历史；恢复会刷新过期时间。
-- 用户清除通知时：普通通知与导航进入历史；未完成订单/取餐码保留；已取餐/已送达订单进入“已完成”历史。
+### 5. 导航
+- 支持 Google Maps、高德地图、百度地图、腾讯地图、Waze、HERE WeGo 等来源；解析导航通知中真实可见的路线指令、距离、ETA、目的地。
+- 支持 Google Maps 可见 extras 结构（`title=距离`、`text=道路/指令`、`subText="13 min · 4.6 mi · 11:55 ETA"`），并归一化非断行空格。
+- 导航关闭后仍以普通通知处理，不丢弃；
+- 部分导航 App 的内容在 `RemoteViews` 中，监听服务读不到；本应用不猜测、不伪造，只展示可读取字段。
 
-### 6. 界面
-- 单 Activity 原生 View 实现（无 AndroidX/Compose 依赖）：深色渐变主题、自定义灵动岛 Logo、自适应/单色 Launcher Icon、圆角卡片、状态胶囊、自定义开关与图标。
-- 四个标签页：**概览 / 来源 / 历史 / 诊断**。
-- 概览：实时事件、权限清单与下一步提示、悬浮窗启停、显示偏好、隐私说明。
-- 来源：允许所有应用、按名称/包名搜索、逐个开关、清空已选、刷新应用列表、单个来源开启数量。
-- 历史：事件卡片、关闭原因、详情弹窗（完整源内容、取餐码、导航字段、音乐字段、时间）、恢复/删除/清空。
-- 诊断：监听/权限/悬浮窗/电池/事件计数、最近错误、复制诊断信息、清空日志、三星/One UI 排查清单及直达系统设置入口、最近日志（不包含通知正文/标题/取餐码/歌曲信息）。
-- 悬浮岛：紧凑态（来源图标/封面、标题、副标题、数量、展开箭头）和展开态（事件卡片、取餐码大码框、音乐封面与控制、导航指令与距离/ETA 胶囊、完成/关闭/打开来源应用）。支持点击展开、外部点击收起、12 秒默认自动收起（可在设置中切换为关闭/8/12/20/30 秒）、展开/收起动效。
-- 当 One Island 处于前台时，界面顶部会为紧凑灵动岛预留空间，避免遮挡自身标题栏；打开控制中心会收起已展开的灵动岛；外部点击可收起。
-- 支持边到边布局与系统栏/刘海/IME insets；深色系统栏图标适配 Android 15/16 边到边要求。
+### 6. 多事件、去重、优先级、过期与历史
+- 活动事件在应用内实时列表展示；实时活动通知聚合所有可提升活动，顶部事件 + 其余项。
+- 优先级：导航 > 取消/可取餐订单 > 音乐播放 > 进行中订单/外卖 > 已取餐订单 > 暂停音乐 > 普通通知。音乐/普通通知不进入系统实时活动通知。
+- 去重/合并：通知 key 合并、订单号/通知 key/媒体会话稳定身份、通用通知短窗口去重、冲突订单号不错误合并；状态只前进。
+- 过期：导航 45 分钟、普通通知 2 小时、订单 6 小时/可取餐 12 小时、音乐播放 12 小时/暂停 30 分钟；到期的实时活动会通过监听服务定时器与系统 `setTimeoutAfter` 退出通知。
+- 历史最多 250 条，支持恢复、永久删除、清空；通知动作完成/关闭的事件进入历史；从通知栏收起通知不会关闭事件，只抑制自动重发。
 
-### 7. 隐私与安全
-- 不申请 `INTERNET` 权限；通知内容、媒体信息、取餐码、历史只保存在本机。
-- 未集成统计、广告、崩溃上报或远程配置 SDK。
-- 诊断日志仅保存应用包名、事件类型、状态迁移和错误摘要，不保存通知正文、标题、取餐码、订单号、歌曲名或封面。
-- `allowBackup=false`，不参与云备份；签名材料不入库。
+### 7. 界面、设置与诊断
+- 深色现代 UI、自定义自适应/单色应用图标、四标签：概览 / 来源 / 历史 / 诊断。
+- 概览：系统实时活动卡片（状态、开关、权限入口、立即同步/重新显示通知）、正在播放、实时事件、显示偏好、隐私说明。
+- 来源：允许所有应用（默认排除 `android` 与 `com.android.systemui`）、搜索、逐个开关、清空、刷新。
+- 历史：事件卡片、关闭原因、详情弹窗、恢复、删除、清空。
+- 诊断：通知访问/监听服务/系统通知/实时更新/实时活动通知/渠道状态、事件计数、接收/忽略、最近连接、设备/系统；复制诊断信息（不含通知正文）、清空日志、One UI 9.5 排查清单与系统设置直达入口。
+- 隐私：无 `INTERNET` 权限；无统计/广告/崩溃上报 SDK；`allowBackup=false`；日志只含包名、事件类型、状态迁移与错误摘要，不含通知正文、标题、取餐码、歌曲名或封面。来源应用的原通知不会被 One Island 取消或改写。
 
 ## 安装与权限配置
 
 ### 获取 APK
-- 首选 GitHub Release：[v1.0.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.0.0)（CI 在 tag 上构建并上传 `One-Island-9.5-v1.0.0-debug-apk`）。
-- 或已验证成功的 Artifacts：[Actions run 50448056431](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448056431) → `One-Island-9.5-debug-apk`（保留 30 天；该 run 已通过单元测试、Android Lint、assembleDebug 与 artifact 上传）。
-- 全部工作流记录：[Actions](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml)。
-- 本地构建产物：`One-Island-9.5-v1.0.0-debug.apk`（仓库根目录，未纳入 Git）。本次本地最终产物：
-  - 大小：1,081,298 字节
-  - SHA-256：`17C32CC50625F4814C506E8C848A95C6A0B055264ECD22D50FBAEF43DF52CECE`
-  - 签名：Android Debug（APK Signature Scheme v2）
-  - **注意**：CI 构建会使用 Runner 的 debug keystore，因此 CI APK 的哈希与本地不同，但功能等价；两者都只能用于开发/侧载，不是发布签名。
+- GitHub Release：[v1.1.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.1.0)（CI 构建，tag 触发上传 `One-Island-9.5-v1.1.0-debug.apk`）。
+- Actions Artifacts：[Actions](https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml) → `One-Island-9.5-debug-apk`（保留 30 天）。
+- 本地构建产物：`One-Island-9.5-v1.1.0-debug.apk`（仓库根目录，未纳入 Git）。本次最终本地产物：
+  - 大小：**1,119,007 字节**
+  - SHA-256：`D236621B5029E2EE65C2FD56E3B5BFF959A1150CF27BBB624883837AC342018A`
+  - 签名：Android Debug / APK Signature Scheme v2
+  - 权限：`POST_NOTIFICATIONS`、`POST_PROMOTED_NOTIFICATIONS`（无 `SYSTEM_ALERT_WINDOW`、无前台服务权限、无网络权限）
 
-安装（启用 USB 调试）：
+安装：
 ```powershell
-adb install -r One-Island-9.5-v1.0.0-debug.apk
+adb install -r One-Island-9.5-v1.1.0-debug.apk
 ```
 也可把 APK 传到手机后点击安装；首次需允许“安装未知应用”。
 
 ### 首次配置步骤
-1. **通知访问**：打开 One Island → 概览 → “通知访问 / 去开启” → 在系统列表开启 **One Island 9.5**。Android 13+ 侧载 APK 如果开关是灰色：进入 应用信息 → 右上角 ⋮ → **允许受限设置**，再回来开启。
-   - Android 16/17 的通知访问详情页包含“实时 / 通知 / 静默”等类型过滤（部分系统还显示“会话”），请确保需要的类型保持开启；否则对应通知不会到达监听服务。
-2. **悬浮窗权限**：概览 → “悬浮窗权限 / 去开启” → 开启“显示在其他应用上层”。
-3. **系统通知权限**（Android 13+）：可在概览手动“去开启”，或首次点击“启动灵动岛”时按系统弹窗授权。拒绝后悬浮窗仍可运行，但常驻运行通知不会显示；建议授权。
-4. **后台运行**（One UI 强烈建议）：设置 → 应用 → One Island → 电池 → **不受限制**；在最近任务中锁定 One Island；如有“休眠应用/深度休眠应用”，将 One Island 排除。概览提供“去设置”入口和状态检测。
-5. **通知来源**：来源页逐个开启应用，或打开“允许所有应用”。默认保持隐私优先的空选择，必须配置来源后才能接收通知。开启“允许所有应用”时，`android` 与 `com.android.systemui` 仍保持默认排除（可单独勾选）；音乐媒体会话同样遵守来源选择。
-6. **启动灵动岛**：概览 → “启动灵动岛”。首次在 Android 13+ 会请求系统通知权限。启动后顶部出现紧凑岛，点击展开。
+1. **通知访问**：概览 → “通知访问 / 去开启” → 开启 **One Island 9.5**。Android 13+ 侧载 APK 若开关灰色：应用信息 → 右上角 ⋮ → **允许受限设置**。Android 16/17 的通知访问详情页请保持“实时 / 通知 / 静默”等类型开启。
+2. **系统通知权限**：概览 → “系统通知权限 / 去开启” → 允许系统通知（Android 13+ 运行时弹窗）。这是发布实时活动通知的必要条件。
+3. **实时更新（Live Updates）**（Android 16.1+/17+）：概览 → “实时更新（Live Updates） / 去开启” → 在系统设置中允许 One Island 的实时更新/实时活动。若系统仍不提升，通知会作为普通常驻通知显示。
+4. **后台运行**（One UI 建议）：设置 → 应用 → One Island → 电池 → **不受限制**；最近任务中锁定；在休眠/深度休眠中排除。通知监听由系统绑定，但省电策略仍可能停止它。
+5. **通知来源**：来源页逐个开启应用，或打开“允许所有应用”。默认不读取任何来源；需配置后才能接收。
+6. **无需悬浮窗权限**：v1.1.0 不再显示任何其他应用上方窗口。不要为它授予“显示在其他应用上层”。
+7. 发送来源通知后，One Island 会自动发布/更新系统实时活动通知；从通知栏可查看或直接“完成/结束/关闭”。
 
-### 三星 / One UI 9 使用建议
-- **通知访问开关受限**：见上文“允许受限设置”。应用内“诊断 → 三星 / One UI 排查”提供直达入口与说明。
-- **后台被杀**：One UI 的休眠/深度休眠会阻止监听和悬浮窗；必须把 One Island 设为不受限制并锁定最近任务。Android 17 的内存限制也可能杀掉长驻进程，本应用会尽量通过前台服务降低概率。
-- **Now Bar / Live Updates 重叠**：One UI 9 自带媒体/导航 Now Bar 可能与灵动岛同时显示。可在系统 Now Bar 设置中关闭重复的媒体卡片；本应用不修改系统设置。
-- **悬浮窗层级**：`TYPE_APPLICATION_OVERLAY` 位于状态栏和输入法之下，因此灵动岛显示在状态栏下方的顶部区域，不能覆盖状态栏图标；它可能覆盖其他应用顶部内容。打开 One Island 自身时界面会预留位置。
-- **屏幕叠加层授权报错**：若授权时出现“屏幕叠加层”提示，先关闭灵动岛，或临时关闭 One Island 的“显示在其他应用上层”，授权后再开启。
-- **通知访问断开**：实现 `onListenerDisconnected` 时调用 `requestRebind`，提示重新绑定并写入诊断；应用更新/重装后请重新检查通知访问来源过滤。
-
-### 来源包名参考
-| 应用 | 包名 |
-| --- | --- |
-| KFC 中国（肯德基） | `com.yek.android.kfc.activitys` |
-| 麦当劳中国 | `com.mcdonalds.gma.cn` |
-| 美团 / 美团外卖 | `com.sankuai.meituan` / `com.sankuai.meituan.takeoutnew` |
-| 饿了么 | `me.ele` |
-| Google Maps | `com.google.android.apps.maps` |
-| 高德地图 | `com.autonavi.minimap` |
-| 百度地图 | `com.baidu.BaiduMap` |
-| Waze | `com.waze` |
-| Spotify | `com.spotify.music` |
-| YouTube Music | `com.google.android.apps.youtube.music` |
-| QQ 音乐 | `com.tencent.qqmusic` |
-| 网易云音乐 | `com.netease.cloudmusic` |
-
-应用也会通过应用名识别（例如“肯德基”“麦当劳”“美团”“高德地图”）；若上述包名或名称变化，仍可在来源页按实际应用开启。
+### 三星 / One UI 9.5 使用建议
+- **One UI 9.5 的灵动岛/Now Bar 是系统能力**：公开演示显示它合并了 Android 的进行中通知、媒体、计时器等；本应用使用官方 Live Updates 入口。请在系统设置中允许 One Island 的实时更新；某些 ROM/OEM 可能会增加额外条件。
+- **系统未提升 Live Update**：仍会以普通常驻系统通知出现；无需悬浮窗。
+- **Now Bar 重叠**：One UI 9.5 的媒体/导航 Now Bar 可能与 One Island 的实时活动通知同时出现；可在系统 Now Bar 设置中关闭重复项。One Island 不修改系统设置。
+- **普通聊天通知**：不会成为 Live Update（Android 规则），继续由来源 App 的原生通知展示；One Island 仅在应用内汇总/历史中保留。音乐同理，由来源播放器的媒体通知/Now Bar 负责。
+- **后台被停止**：通知监听与实时活动通知的后续更新依赖监听服务活着；请按上面的电池设置。如果监听服务重启，会重新同步现有通知和系统通知。
+- **通知被隐藏**：检查 One Island 的系统通知权限、应用级通知开关，以及“实时活动”通知渠道是否被关闭；诊断页会显示状态并给出入口。
+- **权限受限**：通知访问开关灰色时使用“允许受限设置”。
 
 ## 构建与测试
 
-环境：JDK 17、Android SDK platform 35 + build-tools 35.0.0、Gradle 8.9（Wrapper）、AGP 8.7.3、Kotlin 2.0.21、minSdk 26 / targetSdk 35 / compileSdk 35。
+环境：JDK 17、Gradle 8.14.3（Wrapper）、AGP 8.13.2、Kotlin 2.2.21、Android SDK **compileSdk 36.1**、targetSdk 36、minSdk 26、build-tools 36.0.0。
 
 ```bash
 ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
-Windows 本地可用 `gradlew.bat`；本次本地使用同版本 Gradle 8.9 直接运行相同任务。
+Windows 本地可用 `gradlew.bat`；本次最终本地验证使用同版本 Gradle 8.14.3（`.tooling/gradle-8.14.3`）。
 
 最近一次本地结果：
-- **单元测试：147 / 147 通过**（10 个测试类，0 失败 0 跳过）
+- **单元测试：162 / 162 通过**（12 个测试类，0 失败 0 跳过）
   - `EventMergerTest` 27
   - `MediaPlaybackMapperTest` 27
   - `NotificationEventParserTest` 25
   - `NotificationSnapshotTest` 7
-  - `NotificationTaskParserTest` 11（保留 v0.3.x 兼容 API）
+  - `NotificationTaskParserTest` 11（旧 API 兼容）
   - `OrderNotificationParserTest` 16
   - `NavigationNotificationParserTest` 16
+  - `LiveActivityNotificationComposerTest` 10
+  - `DeliveryTrackingPolicyTest` 5
   - `BrandResolverTest` 5
   - `TimeFormatTest` 6
-  - `TaskMergerTest` 7（保留旧模型兼容）
-- **Android Lint：通过**（0 errors，25 warnings；警告主要为未使用资源、Logo 绘制期分配与旧版备份属性提示）
-- **assembleDebug：成功**，产物体积 1,081,298 字节，`apksigner verify` 通过（v2 签名 / Android Debug）。
+  - `TaskMergerTest` 7（旧模型兼容）
+- **Android Lint：通过**（0 errors，26 warnings；警告主要是旧资源/API 弃用与绘制期分配提示）
+- **assembleDebug：成功**，产物 1,119,007 字节；`apksigner verify` 通过（v2 / Android Debug）。
 
 GitHub Actions 工作流 [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml)：
-- push / PR / 手动触发：安装 platform 35 & build-tools 35，执行 `clean testDebugUnitTest lintDebug assembleDebug`；
-- 上传 `One-Island-9.5-debug-apk` 和测试/Lint 报告；
-- push `v*` tag：额外创建/更新 GitHub Release 并上传 APK。
-- 所有 Actions：<https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml>
-- **CI 已验证通过**：`ed539d0` 的 [Android Build & Tests run #51](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448056431) 中，单元测试、Android Lint、assembleDebug、APK/test/lint artifact 上传全部成功；Artifacts 为 `One-Island-9.5-debug-apk` 与 `One-Island-9.5-test-and-lint-reports`。
-- **v1.0.0 Release 已验证通过**：tag `v1.0.0` 的 [run #53](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50448365850) 成功；GitHub API 确认 [Release v1.0.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.0.0) 已创建（pre-release）并上传资产 `One-Island-9.5-v1.0.0-debug.apk`（1,081,298 字节，状态 uploaded）。
+- push / PR / 手动触发：安装 `platforms;android-36.1` 与 `build-tools;36.0.0`，执行 `clean testDebugUnitTest lintDebug assembleDebug`；
+- 上传 `One-Island-9.5-debug-apk` 与测试/Lint 报告；
+- push `v*` tag：创建 GitHub Release 并上传 APK；
+- 所有 Actions：<https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml>。
 
 ## 验证等级与证据
-- **本地构建/单元测试/Lint**：通过（147 tests；0 lint errors）。
-- **GitHub Actions CI**：通过（run 50448056431，见上）。
-- **模拟器验证**：Android 15 (API 35) `sdk_gphone64_x86_64`，WHPX 加速，Pixel 6 AVD，headless；验证了权限引导、前台服务悬浮窗、真实 Android 通知（adb 注入）、多事件、订单/取餐/配送/导航/普通通知解析、通知更新去重、清除通知生命周期、完成/关闭/历史恢复、诊断、真实 `MediaSession` 元数据/封面/播放控制/会话移除、权限撤销时停止悬浮窗。
-- **Samsung SM-S9480 真机**：**未验证**（本环境无该设备）。One UI 9 的实际后台策略、Now Bar 重叠、三星通知格式与受限设置流程仍需真机确认。
-- **第三方 App 实机数据**：未安装/登录 KFC、麦当劳、美团、高德、百度地图、Spotify 等真实应用，因此这些 App 的**线上推送格式未验证**；解析规则基于公开测试语料与可验证的 Google Maps extras 结构。详见 [验证报告](docs/v1.0.0-verification.md)。
+- **本地构建/单元测试/Lint**：通过（162 tests；0 lint errors）。
+- **Android 15 (API 35) 模拟器**：通过——应用界面、标准系统通知（BigTextStyle）、通知动作、滑动收起、重新显示、事件完成/切换、历史、来源、诊断、真实 MediaSession 的封面/元数据与播放器声明控制均验证；截图见上。该版本不支持 Live Updates，所以通知以普通系统通知展示。
+- **Android 17 (API 37.2) AOSP ATD 模拟器**：验证了真实 `NotificationListenerService` → 事件 → 实时活动通知链路，`dumpsys notification` 显示：
+  - `flags=ONGOING_EVENT|ONLY_ALERT_ONCE|PROMOTED_ONGOING`（系统已提升为 Live Update）；
+  - `category=navigation`、`BigTextStyle`、`android.shortCriticalText=String (3 min)`；
+  - 标题/正文为真实注入内容；点击动作对应接收器完成导航后，通知更新为 `Shell · 可取餐`、`shortCriticalText=C321`，并继续保持 `PROMOTED_ONGOING`。
+  - 该 ATD 镜像没有 SystemUI，无法目视状态栏/灵动岛/Now Bar；只能验证系统授予的提升标志和通知内容。
+- **Samsung SM-S9480 真机 / One UI 9.5**：**未验证**（本环境没有该设备）。One UI 9.5 对 Live Updates 的具体呈现、额外 OEM 条件和系统灵动岛 UI 仍未确认。
+- **真实第三方 App 数据**：未登录/安装 KFC、麦当劳、美团、高德、百度、Spotify 等真实 App；通知用 adb 注入，媒体用真实 `MediaSession` fixture。详见 [验证报告](docs/v1.1.0-verification.md)。
 
 ## 已知限制
-- 仅 debug 签名；没有 release keystore。发布到应用商店前需要正式签名和 targetSdk 升级（Android 17/Google Play 新要求；当前 targetSdk 35 可侧载运行，但 Play 更新需 target 36+）。
-- 目标设备未真机测试；Samsung/One UI 9 的省电、休眠、Now Bar、通知访问更新行为可能需要在真机上补充适配。
-- 导航与部分通知内容由 RemoteViews 自定义绘制，系统不向 `NotificationListenerService` 暴露文本；本应用只展示可读取的 extras，并已在 UI 中明示。
-- 手机号验证码类通知可能被 Android 15+ 对不可信应用自动脱敏；本应用不针对 OTP 做提取。
-- 外卖/取餐码解析为启发式规则，依赖通知中实际包含的标签与状态词；不保证所有门店/版本/语言的措辞，也不会凭空生成码。
-- 媒体控制取决于播放器是否公开 MediaSession 并声明 `ACTION_*`；未声明时不显示对应按钮。没有直接验证 Spotify/YouTube Music 等真实 App 的本机行为。
-- 不使用 Android 16/17 的 Live Updates / Now Bar 官方 API（需要 compileSdk 36+ 与额外权限/样式）；当前实现是独立的 `SYSTEM_ALERT_WINDOW` 叠加层。
-- 灵动岛布局为顶部居中固定位置，未实现拖动；悬浮窗不能覆盖状态栏。
-- 没有网络、云同步、账号或自动更新功能（符合本地处理隐私定位）。
-- 未在真机上验证自动过期计时器长时间运行；过期/历史规则由单元测试覆盖，模拟器上通过短时状态与真实清除事件验证了刷新路径。
+- **无 Samsung/One UI 9.5 真机验证**：这是当前最大风险；Android 17 标准行为与 One UI 9.5 的实际呈现可能不同。
+- **Live Update 提升不是应用可强制控制的**：Android/OEM 可因用户体验设置、通知频率、渠道、系统策略等拒绝或降级。应用提供结构化条件和可见状态，但不保证一定进入状态栏胶囊/灵动岛。
+- **普通通知与音乐不复制**：普通聊天/提醒仍只有来源 App 的原生通知；音乐仍由播放器的媒体通知/Now Bar 控制。One Island 的实时活动通知只是进行中外卖/取餐/配送/导航的额外汇总通知，**来源应用原通知仍可能存在**；本应用不会静默取消或改写来源通知。
+- **媒体控制只在 One Island 应用内**：v1.0 的悬浮窗控制已按要求移除；系统媒体通知仍可控制播放。若来源 App 不发布 `MediaSession` 或隐藏元数据，则无法提供真实音乐信息/控制。
+- **导航 RemoteViews**：部分导航 App 不暴露文字；本应用不推造指令，只展示可读取字段。
+- **Android 16 base（API 36.0）** 没有 Live Updates API，只有从 **API 36.1** 起可用；应用在 36.0 上以普通系统通知显示。
+- **targetSdk 36**：可侧载到 Android 17，但 Play 商店未来目标 API 要求、正式签名与 Android 17 行为变化仍需发布前确认。当前为 Android Debug 签名，不是商店发布包。
+- **模拟器环境问题**：本机 API 36.1/37.2 **Google APIs** 模拟器在 SurfaceFlinger `RegionSampling` 读取颜色缓冲区时因 `hasReadColorBufferDma` 断言崩溃，无法用于可视化测试；因此 Live Updates 运行时验证使用了无 SystemUI 的 AOSP ATD 镜像，未能在模拟器上看到状态栏胶囊/灵动岛。此为宿主模拟器/GPU 图形栈问题，不是本应用代码触发；不同宿主机可能正常运行。
+- **未实现**：Now Bar/Live Updates 的官方第三方专用 API（不存在公开入口）；Widget；通知快捷回复；云端同步/账号；自动更新；应用内修改系统 Now Bar 设置。
+- **One UI 9.5 未正式提供第三方灵动岛绘制接口**；本应用不尝试写系统私有 API、反射隐藏接口或自绘悬浮窗。
 
 ## 项目结构
 ```
 app/src/main/java/com/oneisland/
-  MainActivity.kt                    控制中心 UI、权限流程、来源/历史/诊断
+  MainActivity.kt                    控制中心 UI、权限流程、来源/历史/诊断、正在播放控制
+  core/AppActions.kt                 广播 Action 与通知动作常量
   core/events/                       统一事件模型、EventPolicy、EventMerger、EventRepository
-  core/tasks/                        旧 v0.3.x 订单模型（兼容层）与 BrandResolver
-  core/settings/AppSettings.kt       显示偏好
-  core/diagnostics/DiagnosticsStore  持久化诊断与监听运行时状态
+  core/notifications/                纯 JVM 实时活动通知模型/文案/淘汰与抑制规则
+  core/tasks/                        旧 v0.3.x 订单模型兼容层与 BrandResolver
+  core/settings/AppSettings.kt       显示与实时活动通知偏好
+  core/diagnostics/DiagnosticsStore  持久化诊断与监听状态
   core/util/TimeFormat.kt            时间格式
   notifications/
     IslandNotificationListener.kt    通知监听、订单/导航/通用路由、媒体监控宿主
@@ -198,19 +215,23 @@ app/src/main/java/com/oneisland/
     OrderNotificationParser.kt       订单/取餐码/状态解析
     NavigationNotificationParser.kt  导航字段解析
     NotificationEventParser.kt       分类路由
+    EventNotificationPublisher.kt    系统实时活动通知、Live Updates、动作、移除抑制
+    EventNotificationActionReceiver.kt 通知动作/移除事件接收器
+    LiveUpdatesSupport.kt            API 36.1+/37+ Live Updates 能力与权限检查
+    LiveNotificationRuntime.kt       系统通知发布状态
     NotificationTaskParser.kt        旧解析 API 兼容层
   media/                             MediaSessionManager/Controller、封面存储、控制分发、纯映射
-  overlay/IslandOverlayService.kt    灵动岛前台服务与 UI
-  overlay/OverlayRuntime.kt          运行状态
   ui/                                主题、组件、Logo、开关、权限/图标工具
-app/src/test/java/com/oneisland/     147 个纯 JVM 单元测试
-docs/                                实现/验证/发布说明与截图
+app/src/test/java/com/oneisland/     162 个纯 JVM 单元测试
+docs/                                验证报告/发布说明/截图
 .github/workflows/android-build.yml  CI 构建、测试、Lint、APK Artifact、Release
 ```
+v1.0 的 `overlay/` 包、`IslandOverlayService`、`OverlayRuntime`、`SYSTEM_ALERT_WINDOW`、前台服务权限与相关 UI 已删除；v1.0.0 的验证记录保留在 [历史验证报告](docs/v1.0.0-verification.md)。
 
 ## 开发文档
-- [v1.0.0 验证报告](docs/v1.0.0-verification.md)
-- [v1.0.0 发布说明](docs/release-notes-v1.0.0.md)
+- [v1.1.0 验证报告](docs/v1.1.0-verification.md)
+- [v1.1.0 发布说明](docs/release-notes-v1.1.0.md)
 - [CHANGELOG](CHANGELOG.md)
-- [NEXT_SPRINT](NEXT_SPRINT.md)（原始任务清单与完成状态）
-- [AGENTS.md](AGENTS.md)（仓库开发规范）
+- [NEXT_SPRINT](NEXT_SPRINT.md)
+- [AGENTS.md](AGENTS.md)（仓库开发规范，已更新为通知优先方向）
+- [v1.0.0 历史验证报告](docs/v1.0.0-verification.md)

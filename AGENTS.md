@@ -1,7 +1,9 @@
 # One Island 9.5 — Repository Agent Instructions
 
 ## Mission
-Build and maintain a genuinely useful Android dynamic-island / notification assistant for Samsung SM-S9480 (Android 17, One UI 9 target). Work autonomously through implementation, tests, CI, and a distributable APK. Do not stop at mockups, plans, or status reports when code changes can be made.
+Build and maintain a genuinely useful Android dynamic-island / notification assistant for Samsung SM-S9480 (Android 17, One UI 9.5 target). Work autonomously through implementation, tests, CI, and a distributable APK. Do not stop at mockups, plans, or status reports when code changes can be made.
+
+**Presentation direction (v1.1.0, user-requested):** One Island must be notification-first, not a persistent overlay. One UI 9.5's notification-driven island/Now Bar is based on Android's system notifications and Live Updates; the app therefore posts system notifications (requesting Android 16 QPR2+/17+ Live Updates for active delivery/pickup/navigation) and does not draw over other apps or keep a foreground overlay window. Do not reintroduce `SYSTEM_ALERT_WINDOW` or an always-on overlay unless the user explicitly asks for it.
 
 ## Working rules
 - Read the existing project, README, Gradle configuration, app manifest, source, tests, and recent git history before changing architecture.
@@ -15,14 +17,14 @@ Build and maintain a genuinely useful Android dynamic-island / notification assi
 
 ## Core product requirements
 1. **Real third-party notifications:** use Android's NotificationListenerService properly, handle listener permission state and lifecycle, and provide a clear setup/status screen.
-2. **Reliable overlay:** request and explain SYSTEM_ALERT_WINDOW; handle permission revocation, Android background-service restrictions, WindowManager failures, app restarts, and overlay stop/start states visibly. Avoid silently swallowing exceptions; record useful non-sensitive diagnostics.
+2. **System notifications / Live Updates (no overlay):** present active order, pickup, delivery and navigation activities through a system notification; request promotion to Android Live Updates on Android 16 QPR2+/17+ using the public `POST_PROMOTED_NOTIFICATIONS`, `setRequestPromotedOngoing`, `setShortCriticalText` APIs when the user allows them. Handle denied/revoked notification permission, disabled notifications/channel, promotion permission, dismissed live updates and notification actions. Never require `SYSTEM_ALERT_WINDOW`; do not draw over other apps. Follow Android's Live Update usage criteria (ongoing user-tracked activities only; not chats, ads or quick-access shortcuts) and leave media to the system media notification/Now Bar. General notifications remain native system notifications; the app may aggregate them in its own dashboard/history but must not duplicate every chat notification as a Live Update.
 3. **Unified event model:** maintain a clean extensible event representation for at least ORDER / DELIVERY / PICKUP, MUSIC, NAVIGATION, and GENERAL_NOTIFICATION. Keep parser logic modular and covered by tests.
 4. **Order and pickup information:** preserve useful restaurant/food-delivery notification parsing, including pickup codes and order status when the source notification actually contains them. Never infer or invent missing codes.
-5. **Music:** investigate and implement a permission-respecting media-session / notification based approach to display actual track, artist, playback state, and artwork when available. Add controls only where Android APIs and the active session support them. Clearly handle unavailable metadata.
+5. **Music:** use a permission-respecting MediaSession approach to display actual track, artist, playback state and artwork in the app, with controls only where the active session advertises them. The media notifications and system Now Bar remain owned by the player; do not post a duplicate music Live Update.
 6. **Navigation:** display actual navigation details supplied by supported app notifications or other legitimate APIs. Do not promise universal turn-by-turn extraction from every navigation app.
 7. **Multiple events:** support simultaneous/recent events with sensible prioritization, lifecycle expiry, and a history view; prevent duplicate or stale cards.
 8. **Polished UI:** deliver a cohesive modern Android UI, accessible contrast, responsive layouts, clear permission onboarding, attractive app icon and in-app visuals. Avoid emoji-only or placeholder branding as the final design.
-9. **Settings and diagnostics:** include source-app enable/disable controls, listener/overlay status, and actionable troubleshooting. Explain that source filtering can cause an event not to appear.
+9. **Settings and diagnostics:** include source-app enable/disable controls, listener/notification/Live Updates status, and actionable troubleshooting (including One UI 9.5 notification-driven island behavior). Explain that source filtering can cause an event not to appear.
 
 ## Engineering workflow
 - Inspect the current branch and existing architecture first; summarize concrete gaps briefly, then implement.
@@ -55,7 +57,7 @@ Report:
 - Verification level: CI/build, emulator, or physical Samsung SM-S9480 (never conflate these)
 
 ## Priority order
-1. Ensure current project builds and core notification/overlay flow works.
+1. Ensure current project builds and core notification / Live Updates flow works.
 2. Fix permission onboarding, service lifecycle, and diagnostics.
 3. Implement the unified event model and real order/pickup parsing.
 4. Add real music-session display and supported controls.

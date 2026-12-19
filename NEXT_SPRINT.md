@@ -1,6 +1,8 @@
 # One Island 9.5 — Next Implementation Sprint
 
-> **Status update — v1.0.0 (2026-12-19):** All four sprint sections below have been implemented and locally tested in the v1.0.0 development build. Remaining work is primarily real-device validation on Samsung SM-S9480 (Android 17 / One UI 9) and release hardening (targetSdk 36+, release signing). See [README](README.md), [CHANGELOG](CHANGELOG.md) and [the v1.0.0 verification report](docs/v1.0.0-verification.md) for the completed scope, test results and remaining gaps. The original sprint text is kept below for traceability.
+> **Status update — v1.1.0 (2026-12-19):** Following user feedback, the app is now **notification-first**: the overlay approach from v1.0.0 has been removed. One Island posts a system live-activity notification and requests Android Live Updates (API 36.1+/37+). See [README](README.md), [the v1.1.0 verification report](docs/v1.1.0-verification.md) and [CHANGELOG](CHANGELOG.md). The v1.0.0 sprint below was completed; overlay-specific items are superseded by the Live Updates direction. Remaining work is Samsung SM-S9480 / One UI 9.5 real-device validation, release signing and real third-party app verification.
+>
+> **Previous status — v1.0.0 (2026-12-19):** All four sprint sections below were implemented and locally tested in v1.0.0. The v1.0.0 overlay verification report is kept at [docs/v1.0.0-verification.md](docs/v1.0.0-verification.md) for history. The original sprint text is kept below for traceability.
 
 Use this as the immediate execution plan after reading `/AGENTS.md`. Work directly in the repository, not merely by producing a plan. Inspect current code first and adapt file names to the existing architecture.
 
