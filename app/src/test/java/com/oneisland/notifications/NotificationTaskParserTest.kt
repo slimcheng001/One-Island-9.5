@@ -48,8 +48,7 @@ class NotificationTaskParserTest {
 
     @Test fun duplicateTextIsCollapsed() {
         val parsed = NotificationTaskParser.parse("Order", "Preparing", "Preparing")
-        assertEquals("Order
-Preparing", parsed?.details)
+        assertEquals("Order\nPreparing", parsed?.details)
         assertEquals(OrderProgress.PREPARING, parsed?.progress)
     }
 }
