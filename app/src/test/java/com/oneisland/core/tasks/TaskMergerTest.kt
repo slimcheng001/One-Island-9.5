@@ -73,3 +73,18 @@ class TaskMergerTest {
         assertEquals(listOf(history), TaskLifecycle.history(listOf(active, history)))
     }
 }
+
+    @Test fun dismissedTaskCanBeRestoredByExplicitUserAction() {
+        val dismissed = TaskLifecycle.dismiss(task(), 300L)
+        val restored = TaskLifecycle.reactivate(dismissed, 400L)
+        assertEquals(UserLifecycle.ACTIVE, restored.lifecycle)
+        assertEquals(400L, restored.lifecycleChangedAtMillis)
+    }
+
+    @Test fun completedTaskCanBeRestoredWithoutLosingOrderData() {
+        val completed = TaskLifecycle.complete(task(progress = OrderProgress.READY_FOR_PICKUP), 300L)
+        val restored = TaskLifecycle.reactivate(completed, 400L)
+        assertEquals(UserLifecycle.ACTIVE, restored.lifecycle)
+        assertEquals(OrderProgress.READY_FOR_PICKUP, restored.progress)
+        assertEquals("A038", restored.pickupCode)
+    }
