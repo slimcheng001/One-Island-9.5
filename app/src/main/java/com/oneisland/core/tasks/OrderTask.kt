@@ -2,16 +2,13 @@ package com.oneisland.core.tasks
 
 import java.util.UUID
 
-/** Android-independent lifecycle model for One Island 9.5 v0.3.2. */
-enum class OrderProgress(val rank: Int) {
-    UNKNOWN(0), PLACED(10), CONFIRMED(20), PREPARING(30),
-    READY_FOR_PICKUP(40), PICKED_UP(50), DELIVERED(60), CANCELLED(70);
-
-    fun canReplace(current: OrderProgress): Boolean =
-        this == current || (this != UNKNOWN && current != CANCELLED && rank >= current.rank)
-}
-
-enum class UserLifecycle { ACTIVE, COMPLETED, DISMISSED }
+/**
+ * Legacy v0.3.x order model. Progress and lifecycle enums are aliases of the
+ * unified event enums so old persisted tasks, tests and new events share one
+ * definition instead of diverging.
+ */
+typealias OrderProgress = com.oneisland.core.events.OrderProgress
+typealias UserLifecycle = com.oneisland.core.events.UserLifecycle
 
 data class OrderTask(
     val id: String,
