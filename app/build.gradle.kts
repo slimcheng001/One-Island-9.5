@@ -11,8 +11,8 @@ android {
         applicationId = "com.oneisland"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.3.8"
+        versionCode = 100
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -28,6 +28,10 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
     }
 }
 
