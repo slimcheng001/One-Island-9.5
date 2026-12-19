@@ -16,13 +16,22 @@ object NotificationTaskParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val orderSignals = listOf(
+        "订单", "取餐", "外卖", "配送", "order", "pickup", "delivery", "restaurant"
+    )
+
     fun parse(title: String, text: String, bigText: String): Parsed? {
         val details = listOf(title, text, bigText)
-            .filter { it.isNotBlank() }.distinct().joinToString("\n")
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("\n")
         if (details.isBlank()) return null
+
         val normalized = details.lowercase()
-        val pickupCode = pickupCodePattern.find(details)?.groupValues?.getOrNull(1)\n        val orderSignals = listOf("订单", "取餐", "外卖", "配送", "order", "pickup", "delivery", "restaurant")\n        if (pickupCode == null && orderSignals.none(normalized::contains)) return null
-        // Terminal states must win over intermediate phrases in the same notification.
+        val pickupCode = pickupCodePattern.find(details)?.groupValues?.getOrNull(1)
+        if (pickupCode == null && orderSignals.none(normalized::contains)) return null
+
+        // Prioritize terminal states when one notification contains old and new status text.
         val progress = when {
             listOf("已取消", "取消订单", "cancelled", "canceled", "订单取消").any(normalized::contains) -> OrderProgress.CANCELLED
             listOf("已取餐", "已领取", "picked up", "collected").any(normalized::contains) -> OrderProgress.PICKED_UP
@@ -33,7 +42,7 @@ object NotificationTaskParser {
             listOf("已下单", "下单成功", "order placed").any(normalized::contains) -> OrderProgress.PLACED
             else -> OrderProgress.UNKNOWN
         }
-        return Parsed(title.ifBlank { "Order" }, details,
-            progress, pickupCode)
+
+        return Parsed(title.ifBlank { "Order" }, details, progress, pickupCode)
     }
 }
