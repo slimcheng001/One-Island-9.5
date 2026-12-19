@@ -189,11 +189,12 @@ GitHub Actions 工作流 [`.github/workflows/android-build.yml`](.github/workflo
 - 所有 Actions：<https://github.com/slimcheng001/One-Island-9.5/actions/workflows/android-build.yml>。
 - **CI 已验证通过**：`9d5f726` 的 [Android Build & Tests run #55](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50457821068) 成功——在 Ubuntu Runner 上安装 Android 36.1 平台、执行 162 个单元测试、Android Lint、assembleDebug，并上传 `One-Island-9.5-debug-apk` 与 `One-Island-9.5-test-and-lint-reports`。
 - **v1.1.0 Release 已验证**：tag `v1.1.0` 的 [run #57](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50458467596) 成功；[Release v1.1.0](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.1.0) 已创建（pre-release），资产 `One-Island-9.5-v1.1.0-debug.apk` 已上传，大小 1,119,007 字节，状态 uploaded。
-- **v1.1.1 CI/Release**：见 Actions 页与最终交付说明；v1.1.1 包含普通通知镜像、来源必选和 Live Update 失败回退。
+- **v1.1.1 CI 已验证通过**：`8b05ec3` 的 [Android Build & Tests run #59](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50495816674) 成功（platform 36.1、162 测试、Lint、assembleDebug、Artifacts 上传）。
+- **v1.1.1 Release 已验证**：tag `v1.1.1` 的 [run #60](https://github.com/slimcheng001/One-Island-9.5/actions/runs/50496096507) 成功；[Release v1.1.1](https://github.com/slimcheng001/One-Island-9.5/releases/tag/v1.1.1) 已创建（pre-release），资产 `One-Island-9.5-v1.1.1-debug.apk` 已上传，大小 1,124,227 字节，状态 uploaded。
 
 ## 验证等级与证据
 - **本地构建/单元测试/Lint**：通过（162 tests；0 lint errors）。
-- **GitHub Actions CI**：通过（run #55；见上；Artifacts 均已上传）。
+- **GitHub Actions CI**：通过（v1.1.0 run #55、v1.1.1 run #59；见上；Artifacts 均已上传）。
 - **Android 15 (API 35) 模拟器（v1.1.1）**：通过——新安装的必选 2/3“未选择来源”UI、点击“去选择”→允许所有应用、普通通知 Bob/Alice 以 One Island 普通系统通知镜像出现（`id=4102`、`one_island_general:<eventId>`、`channel=one_island_general_notifications`、title/正文/子文本正确）、与实时活动通知同时存在；v1.1.0 已在该模拟器验证真实动作点击、滑动收起/重新显示、历史、诊断、MediaSession 控制。截图见上。
 - **Android 17 (API 37.2) AOSP ATD 模拟器**：验证了真实 `NotificationListenerService` → 事件 → 实时活动通知链路，`dumpsys notification` 显示：
   - `flags=ONGOING_EVENT|ONLY_ALERT_ONCE|PROMOTED_ONGOING`（系统已提升为 Live Update）；
