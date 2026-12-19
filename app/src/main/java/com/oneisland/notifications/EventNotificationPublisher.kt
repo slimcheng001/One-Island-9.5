@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import com.oneisland.MainActivity
@@ -19,28 +20,34 @@ import com.oneisland.R
 import com.oneisland.core.AppActions
 import com.oneisland.core.diagnostics.DiagnosticsStore
 import com.oneisland.core.events.EventRepository
+import com.oneisland.core.events.IslandEvent
+import com.oneisland.core.events.IslandEventType
+import com.oneisland.core.events.UserLifecycle
 import com.oneisland.core.notifications.LiveActivityNotificationComposer
 import com.oneisland.core.notifications.LiveActivityNotificationContent
 import com.oneisland.core.settings.AppSettings
 
 /**
- * Posts the single system notification that represents One Island's live activities.
+ * Posts the system notifications that represent One Island's active events.
  *
- * No overlay window is created and no foreground service is required. On Android 16
- * QPR2+ (API 36.1+) the notification requests promotion to an Android Live Update when
- * the user allows it; on Android 17 / One UI 9.5 the system can therefore surface it
- * through the notification-driven status island / Now Bar. If promotion is unavailable
- * the same notification remains a normal ongoing notification.
- *
- * Android's Live Updates guidance limits promoted notifications to ongoing, user-tracked
- * activities: active navigation and active delivery/pickup tracking are included; chats,
- * alerts and media are deliberately left to their native notification/MediaSession.
+ * No overlay window is created and no foreground service is required.
+ * - Live activities (ongoing order/delivery/pickup/navigation) are aggregated into one
+ *   ongoing notification. On Android 16 QPR2+/17+ it requests promotion to an Android
+ *   Live Update when the user allows it; otherwise it stays a normal ongoing notification.
+ * - Ordinary chats/alerts are mirrored as regular, non-promoted One Island notifications on
+ *   a separate channel (default on). This is what makes the notification-first app visible
+ *   for ordinary notifications too. Music stays with the player's own media notification.
  */
 object EventNotificationPublisher {
     const val CHANNEL_ID = "one_island_live_activity"
     const val NOTIFICATION_TAG = "one_island_live_activity"
     const val NOTIFICATION_ID = 4101
     const val NOTIFICATION_CHANNEL_NAME = "实时活动"
+
+    const val GENERAL_CHANNEL_ID = "one_island_general_notifications"
+    const val GENERAL_NOTIFICATION_TAG_PREFIX = "one_island_general:"
+    const val GENERAL_NOTIFICATION_ID = 4102
+    const val GENERAL_CHANNEL_NAME = "普通通知"
 
     private const val PREFS_NAME = "one_island_live_notification_state_v1"
     private const val KEY_SIGNATURE = "last_signature"
@@ -51,6 +58,9 @@ object EventNotificationPublisher {
     private const val REQ_DISMISS = 9403
     private const val REQ_DELETE = 9404
     private const val REQ_OPEN_SOURCE = 9405
+    private const val REQ_GENERAL_DISMISS = 9410
+    private const val REQ_GENERAL_DELETE = 9411
+    private const val REQ_GENERAL_OPEN = 9412
 
     private val iconCache = LruCache<String, Bitmap>(8)
 
@@ -65,6 +75,13 @@ object EventNotificationPublisher {
         }
         val settings = AppSettings(app)
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        // Ordinary notifications are independent of the live-activity aggregate and of
+        // its user-dismissal suppression. Always reconcile them first, so disabling live
+        // activities or having no eligible live activity still shows general mirror copies.
+        runCatching { syncGeneralNotifications(app, manager, settings, diagnostics) }
+            .onFailure { diagnostics.recordError("同步普通通知失败：${it.javaClass.simpleName}") }
+
         if (clearDismissal) {
             prefs.edit().remove(KEY_SUPPRESSED_IDS).apply()
         }
@@ -118,16 +135,30 @@ object EventNotificationPublisher {
         }
         val promotionAllowed = LiveUpdatesSupport.canPostPromotedNotifications(app)
         val sourceLaunchIntent = sourceLaunchIntent(app, content.topSourcePackage)
-        val notification = buildNotification(
-            app = app,
-            content = content,
-            promotionAllowed = promotionAllowed,
-            sourceLaunchIntent = sourceLaunchIntent
-        )
-        if (promotionAllowed && !LiveUpdatesSupport.hasPromotableCharacteristics(notification)) {
-            diagnostics.log("实时活动通知已发布，但不满足系统 Live Update 的结构条件", "W")
+
+        // Build/notify failures on an OEM build that advertises Live Updates but rejects
+        // them must not make One Island silent. Retry as a plain ongoing notification.
+        var requestedPromotion = promotionAllowed
+        var notification: Notification = try {
+            buildNotification(app, content, requestedPromotion, sourceLaunchIntent)
+        } catch (error: Exception) {
+            if (!requestedPromotion) {
+                fail(app, diagnostics, "构建实时活动通知失败：${error.javaClass.simpleName}")
+                return
+            }
+            diagnostics.recordError("构建 Live Update 通知失败，回退标准通知：${error.javaClass.simpleName}")
+            requestedPromotion = false
+            try {
+                buildNotification(app, content, requestedPromotion, sourceLaunchIntent)
+            } catch (fallbackError: Exception) {
+                fail(app, diagnostics, "构建实时活动通知失败：${fallbackError.javaClass.simpleName}")
+                return
+            }
         }
-        val signature = contentSignature(content, promotionAllowed, sourceLaunchIntent != null)
+        if (requestedPromotion && !LiveUpdatesSupport.hasPromotableCharacteristics(notification)) {
+            diagnostics.log("实时活动通知不满足系统 Live Update 的结构条件，仍会以常驻通知显示", "W")
+        }
+        var signature = contentSignature(content, requestedPromotion, sourceLaunchIntent != null)
         val existing = findPostedNotification(manager)
         val previousSignature = prefs.getString(KEY_SIGNATURE, null)
         if (existing != null && previousSignature == signature) {
@@ -135,32 +166,41 @@ object EventNotificationPublisher {
             LiveNotificationRuntime.update(
                 LiveNotificationState.POSTED,
                 eligible = content.includedEventIds.size,
-                requestedPromotion = promotionAllowed,
+                requestedPromotion = requestedPromotion,
                 observedPromotion = promoted
             )
             return
         }
         try {
-            manager.notify(NOTIFICATION_TAG, NOTIFICATION_ID, notification)
+            try {
+                manager.notify(NOTIFICATION_TAG, NOTIFICATION_ID, notification)
+            } catch (error: Exception) {
+                if (!requestedPromotion) throw error
+                diagnostics.recordError("Live Update 通知被系统拒绝，回退标准通知：${error.javaClass.simpleName}")
+                requestedPromotion = false
+                notification = buildNotification(app, content, requestedPromotion, sourceLaunchIntent)
+                manager.notify(NOTIFICATION_TAG, NOTIFICATION_ID, notification)
+                signature = contentSignature(content, requestedPromotion, sourceLaunchIntent != null)
+            }
             prefs.edit().putString(KEY_SIGNATURE, signature).apply()
             val posted = findPostedNotification(manager)?.notification
             val promoted = posted?.let(LiveUpdatesSupport::wasPromoted) ?: false
             LiveNotificationRuntime.update(
                 LiveNotificationState.POSTED,
                 eligible = content.includedEventIds.size,
-                requestedPromotion = promotionAllowed,
+                requestedPromotion = requestedPromotion,
                 observedPromotion = promoted
             )
             diagnostics.log(
                 "实时活动通知已发布：${content.includedEventIds.size} 项" +
-                    if (promotionAllowed) "（已请求 Live Update）" else "（标准通知）"
+                    if (requestedPromotion) "（已请求 Live Update）" else "（标准通知）"
             )
         } catch (error: Exception) {
             fail(app, diagnostics, "发布实时活动通知失败：${error.javaClass.simpleName}")
         }
     }
 
-    /** Called from the notification deleteIntent; does not close events. */
+    /** Called from the live notification deleteIntent; does not close events. */
     @Synchronized
     fun markSystemNotificationDismissed(context: Context) {
         val app = context.applicationContext
@@ -180,12 +220,126 @@ object EventNotificationPublisher {
         }
     }
 
-    /** Creates the notification channel and returns whether it is usable. */
+    /** Creates the live activity channel and returns whether it is usable. */
     fun channelEnabled(context: Context): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         ensureChannel(context.applicationContext, manager)
         val channel = manager.getNotificationChannel(CHANNEL_ID) ?: return false
         return channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /**
+     * Mirrors active GENERAL events as ordinary, dismissible system notifications.
+     * They are never ongoing and never request Live Update promotion. Music is excluded;
+     * the source player's media notification is already the system media surface.
+     */
+    private fun syncGeneralNotifications(
+        app: Context,
+        manager: NotificationManager,
+        settings: AppSettings,
+        diagnostics: DiagnosticsStore
+    ) {
+        val generalEvents = if (settings.generalSystemNotificationsEnabled) {
+            runCatching { EventRepository(app).active() }.getOrElse { error ->
+                diagnostics.recordError("读取普通通知事件失败：${error.javaClass.simpleName}")
+                emptyList()
+            }.filter { it.type == IslandEventType.GENERAL && it.lifecycle == UserLifecycle.ACTIVE }
+        } else {
+            emptyList()
+        }
+        val desiredTags = generalEvents.mapTo(mutableSetOf()) { generalTag(it.id) }
+        val blocked = checkNotificationPosting(app, manager) != null
+        if (desiredTags.isNotEmpty() && !blocked) {
+            ensureGeneralChannel(app, manager)
+            val channel = manager.getNotificationChannel(GENERAL_CHANNEL_ID)
+            if (channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE) {
+                generalEvents.forEach { event ->
+                    val tag = generalTag(event.id)
+                    runCatching {
+                        manager.notify(tag, GENERAL_NOTIFICATION_ID, buildGeneralNotification(app, event))
+                    }.onFailure { error ->
+                        diagnostics.recordError("发布普通系统通知失败：${event.sourcePackage} ${error.javaClass.simpleName}")
+                    }
+                }
+            }
+        }
+        // Remove copies for events that were closed, dismissed or expired. Never touch
+        // the source app's notification; only our own tag-prefixed notifications.
+        val active = runCatching { manager.activeNotifications }.getOrNull() ?: return
+        active.forEach { sbn ->
+            val tag = sbn.tag ?: return@forEach
+            if (sbn.id == GENERAL_NOTIFICATION_ID &&
+                tag.startsWith(GENERAL_NOTIFICATION_TAG_PREFIX) &&
+                tag !in desiredTags
+            ) {
+                runCatching { manager.cancel(tag, GENERAL_NOTIFICATION_ID) }
+            }
+        }
+    }
+
+    private fun generalTag(eventId: String): String = GENERAL_NOTIFICATION_TAG_PREFIX + eventId
+
+    private fun ensureGeneralChannel(app: Context, manager: NotificationManager) {
+        if (manager.getNotificationChannel(GENERAL_CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            GENERAL_CHANNEL_ID,
+            GENERAL_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "One Island 转发的普通聊天/提醒；普通通知，不会成为 Live Updates"
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            setShowBadge(true)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildGeneralNotification(app: Context, event: IslandEvent): Notification {
+        val title = event.title.ifBlank { event.sourceLabel.ifBlank { "One Island" } }
+        val body = event.body.trim().ifBlank { title }
+        val builder = Notification.Builder(app, GENERAL_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_island)
+            .setContentTitle(title)
+            .setContentText(body.lineSequence().firstOrNull().orEmpty().take(150))
+            .setStyle(Notification.BigTextStyle().bigText(body.take(1800)))
+            .setWhen(event.updatedAtMillis)
+            .setShowWhen(true)
+            .setOngoing(false)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(contentPendingIntent(app))
+            .setDeleteIntent(
+                generalPendingIntent(app, AppActions.ACTION_EVENT_DISMISS, event.id, REQ_GENERAL_DELETE)
+            )
+        if (event.sourceLabel.isNotBlank()) builder.setSubText(event.sourceLabel.take(40))
+        loadSourceIcon(app, event.sourcePackage)?.let { builder.setLargeIcon(it) }
+
+        val actions = mutableListOf<Notification.Action>()
+        actions += Notification.Action.Builder(
+            Icon.createWithResource(app, R.drawable.ic_close),
+            "关闭",
+            generalPendingIntent(app, AppActions.ACTION_EVENT_DISMISS, event.id, REQ_GENERAL_DISMISS)
+        ).build()
+        val launch = sourceLaunchIntent(app, event.sourcePackage)
+        if (launch != null) {
+            val openIntent = PendingIntent.getActivity(
+                app,
+                REQ_GENERAL_OPEN,
+                launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            actions += Notification.Action.Builder(
+                Icon.createWithResource(app, R.drawable.ic_chevron_right),
+                "打开",
+                openIntent
+            ).build()
+        }
+        builder.setActions(*actions.toTypedArray())
+        event.expiresAtMillis?.let { expiresAt ->
+            val timeout = (expiresAt - System.currentTimeMillis()).coerceAtLeast(1_000L)
+            builder.setTimeoutAfter(timeout)
+        }
+        return builder.build()
     }
 
     private fun checkNotificationPosting(app: Context, manager: NotificationManager): LiveNotificationState? {
@@ -214,11 +368,11 @@ object EventNotificationPublisher {
         manager.createNotificationChannel(channel)
     }
 
-    @SuppressLint("NewApi") // Live Updates builder calls are guarded by isPlatformSupported() (API 36.1+/37+)
+    @SuppressLint("NewApi") // Live Updates builder calls are guarded by requestedPromotion -> isPlatformSupported()
     private fun buildNotification(
         app: Context,
         content: LiveActivityNotificationContent,
-        promotionAllowed: Boolean,
+        requestedPromotion: Boolean,
         sourceLaunchIntent: Intent?
     ): Notification {
         val builder = Notification.Builder(app, CHANNEL_ID)
@@ -243,11 +397,9 @@ object EventNotificationPublisher {
 
         loadSourceIcon(app, content.topSourcePackage)?.let { builder.setLargeIcon(it) }
 
-        if (LiveUpdatesSupport.isPlatformSupported()) {
+        if (requestedPromotion && LiveUpdatesSupport.isPlatformSupported()) {
             content.shortCriticalText?.takeIf { it.isNotBlank() }?.let { builder.setShortCriticalText(it) }
-            if (promotionAllowed) {
-                builder.setRequestPromotedOngoing(true)
-            }
+            builder.setRequestPromotedOngoing(true)
         }
 
         val actions = mutableListOf<Notification.Action>()
@@ -321,6 +473,26 @@ object EventNotificationPublisher {
         )
     }
 
+    /** Per-event PendingIntent. The data URI makes otherwise identical general-action intents distinct. */
+    private fun generalPendingIntent(
+        app: Context,
+        action: String,
+        eventId: String,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(app, EventNotificationActionReceiver::class.java).apply {
+            this.action = action
+            data = Uri.parse("oneisland://event/" + Uri.encode(eventId))
+            putExtra(AppActions.EXTRA_EVENT_ID, eventId)
+        }
+        return PendingIntent.getBroadcast(
+            app,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun sourceLaunchIntent(app: Context, packageName: String): Intent? {
         if (packageName.isBlank() || packageName == app.packageName) return null
         val launch = runCatching { app.packageManager.getLaunchIntentForPackage(packageName) }.getOrNull() ?: return null
@@ -369,7 +541,7 @@ object EventNotificationPublisher {
 
     private fun contentSignature(
         content: LiveActivityNotificationContent,
-        promotionAllowed: Boolean,
+        requestedPromotion: Boolean,
         openSource: Boolean
     ): String = buildString {
         append(content.topEventId).append('|')
@@ -380,7 +552,7 @@ object EventNotificationPublisher {
         append(content.includedEventIds.joinToString(",")).append('|')
         append(content.completeActionLabel).append('|')
         append(content.category).append('|')
-        append(promotionAllowed).append('|')
+        append(requestedPromotion).append('|')
         append(content.maxExpiresAtMillis).append('|')
         append(openSource)
     }

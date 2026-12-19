@@ -19,6 +19,17 @@ class AppSettings(context: Context) {
     fun setMusicControlsEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_MUSIC_CONTROLS, value).apply()
 
     /**
+     * Mirror ordinary chat/alert notifications as regular One Island system notifications.
+     * These are never promoted as Live Updates; the source app's own notification is not
+     * cancelled. Default is on so a fresh install visibly works for ordinary notifications.
+     */
+    val generalSystemNotificationsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GENERAL_SYSTEM_NOTIFICATIONS, true)
+
+    fun setGeneralSystemNotificationsEnabled(value: Boolean) =
+        prefs.edit().putBoolean(KEY_GENERAL_SYSTEM_NOTIFICATIONS, value).apply()
+
+    /**
      * Whether One Island posts its ongoing system notification for active order,
      * pickup, delivery and navigation activities. Does not affect source tracking.
      */
@@ -31,5 +42,6 @@ class AppSettings(context: Context) {
         private const val KEY_NAVIGATION = "navigation_enabled"
         private const val KEY_MUSIC_CONTROLS = "music_controls_enabled"
         private const val KEY_LIVE_NOTIFICATIONS = "live_notifications_enabled"
+        private const val KEY_GENERAL_SYSTEM_NOTIFICATIONS = "general_system_notifications_enabled"
     }
 }
