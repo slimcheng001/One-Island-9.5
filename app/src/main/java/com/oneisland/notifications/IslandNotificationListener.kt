@@ -7,6 +7,8 @@ import android.util.Log
 import com.oneisland.core.tasks.OrderProgress
 import com.oneisland.core.tasks.TaskRepository
 import com.oneisland.core.tasks.TaskUpdate
+import com.oneisland.overlay.IslandOverlayService
+import android.content.Intent
 
 class IslandNotificationListener : NotificationListenerService() {
     private lateinit var repository: TaskRepository
@@ -35,8 +37,10 @@ class IslandNotificationListener : NotificationListenerService() {
             pickupCode = code,
             receivedAtMillis = sbn.postTime
         )
-        runCatching { repository.upsert(update) }
-            .onFailure { Log.e("OneIsland", "Failed to store notification task", it) }
+        runCatching {
+            repository.upsert(update)
+            sendBroadcast(Intent(IslandOverlayService.ACTION_TASKS_CHANGED).setPackage(packageName))
+        }.onFailure { Log.e("OneIsland", "Failed to store notification task", it) }
     }
 
     private fun inferProgress(content: String): OrderProgress {
